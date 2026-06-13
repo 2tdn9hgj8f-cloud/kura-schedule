@@ -371,7 +371,7 @@
 <header>
   <div class="head-top">
     <div class="brand"><span class="mark">蔵</span>蔵スケジュール</div>
-    <div class="save-pill" id="savePill"><span class="dot"></span><span id="saveText">保存済み</span></div>
+    <div class="save-pill" id="savePill"><span class="dot"></span><span id="saveText">保存済み</span><span id="cloudStat" style="margin-left:8px;font-size:.78rem;opacity:.9;"></span></div>
   </div>
   <div class="date-nav">
     <button id="prevDay" aria-label="前日">‹</button>
@@ -564,6 +564,7 @@
 
 <div class="lightbox" id="lightbox"><img id="lightboxImg" alt="拡大画像"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (function(){
   "use strict";
@@ -638,7 +639,7 @@
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="1.7";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="1.8";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -671,6 +672,7 @@
       let ok=true,quota=false;
       try{ localStorage.setItem(KEY,JSON.stringify(state)); }
       catch(e){ memFallback=state; ok=false; quota=(e&&e.name==="QuotaExceededError"); }
+      pushState();
       pill.classList.remove("saving"); txt.textContent=ok?"保存済み":"未保存";
       showToast(ok?"自動保存しました":(quota?"⚠️ 画像が多く保存できません（容量オーバー）":"⚠️ この場所では保存できません（Safari/httpsで開いて）"));
     },350);
@@ -682,6 +684,83 @@
     t.textContent=msg; t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer=setTimeout(()=>t.classList.remove("show"),1400);
+  }
+
+  /* ===== クラウド同期（Supabase）：全端末で同じデータを共有 ===== */
+  const SUPABASE_URL = "https://paxoygoiildtyxyyxqdi.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_IbRlAN0S2UQYu5UfhMtiCA_FEnCEQvi";
+  const CLOUD_ID = "main";
+  let sb=null, cloudReady=false, applyingRemote=false, cloudTimer=null, lastPushed="", pendingRemote=null;
+
+  function cloudStatus(t){ const el=document.getElementById("cloudStat"); if(el) el.textContent=t; }
+  function stateWeight(s){
+    if(!s||typeof s!=="object") return 0;
+    let w=0;
+    w+=Object.keys(s.schedules||{}).length;
+    w+=Object.keys(s.boardByDate||{}).length;
+    w+=Object.keys(s.shiftByDate||{}).length;
+    if(s.masters){ w+=(s.masters.members||[]).length+(s.masters.tasks||[]).length; }
+    return w;
+  }
+  function initCloud(){
+    if(!window.supabase || !SUPABASE_URL || !SUPABASE_KEY){ return; }
+    try{ sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY); }
+    catch(e){ console.warn("cloud init失敗",e); cloudStatus("☁️ 接続失敗"); return; }
+    cloudStatus("☁️ 接続中…");
+    pullState(true);
+    sb.channel("kura_state_ch")
+      .on("postgres_changes",{event:"*",schema:"public",table:"kura_state",filter:"id=eq."+CLOUD_ID},()=>{ refetch(); })
+      .subscribe(st=>{ if(st==="SUBSCRIBED"){ cloudReady=true; cloudStatus("☁️ みんなと同期"); } });
+  }
+  async function pullState(initial){
+    if(!sb) return;
+    try{
+      const {data,error}=await sb.from("kura_state").select("data").eq("id",CLOUD_ID).maybeSingle();
+      if(error){ console.warn(error); cloudStatus("☁️ 同期エラー"); return; }
+      cloudReady=true;
+      const remote=data&&data.data;
+      if(!remote){ pushState(true); }                                  // クラウドが空 → 今のデータで初期化
+      else if(initial && stateWeight(remote)<stateWeight(state)){ pushState(true); } // 手元が新しい/多い → 手元を採用（初回のみ）
+      else { applyRemote(remote); }                                    // クラウドのデータを採用
+      cloudStatus("☁️ みんなと同期");
+    }catch(e){ console.warn(e); }
+  }
+  async function refetch(){
+    if(!sb) return;
+    try{
+      const {data,error}=await sb.from("kura_state").select("data").eq("id",CLOUD_ID).maybeSingle();
+      if(!error && data && data.data) onRemote(data.data);
+    }catch(e){ console.warn(e); }
+  }
+  function onRemote(remote){
+    const js=JSON.stringify(remote);
+    if(js===lastPushed) return;                 // 自分が送ったもの→無視
+    if(js===JSON.stringify(state)) return;       // 中身が同じ→無視
+    const ae=document.activeElement;
+    if(ae&&(ae.tagName==="INPUT"||ae.tagName==="TEXTAREA")){ pendingRemote=remote; return; } // 入力中は後回し
+    applyRemote(remote);
+  }
+  function applyRemote(remote){
+    applyingRemote=true;
+    state=migrate(remote);
+    try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){}
+    renderAll();
+    applyingRemote=false;
+  }
+  document.addEventListener("focusout",()=>{ if(pendingRemote){ const r=pendingRemote; pendingRemote=null; applyRemote(r); } });
+  function pushState(immediate){
+    if(!sb||!cloudReady||applyingRemote) return;
+    clearTimeout(cloudTimer);
+    const doPush=async ()=>{
+      try{
+        const js=JSON.stringify(state);
+        lastPushed=js;
+        const {error}=await sb.from("kura_state").upsert({id:CLOUD_ID,data:state,updated_at:new Date().toISOString()});
+        if(error){ console.warn("cloud push失敗",error); cloudStatus("☁️ 同期エラー"); }
+        else cloudStatus("☁️ みんなと同期");
+      }catch(e){ console.warn("cloud push失敗",e); }
+    };
+    if(immediate) doPush(); else cloudTimer=setTimeout(doPush,600);
   }
 
   /* ---- 日付 ---- */
@@ -1364,6 +1443,7 @@
 
   /* ---- 初期描画 ---- */
   renderAll();
+  initCloud();
 })();
 </script>
 </body>
