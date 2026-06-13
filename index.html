@@ -322,6 +322,42 @@
     box-shadow:var(--shadow-lg);
   }
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  /* ===== 担当の割り当て（日替わりシフト） ===== */
+  .shift-card{border-top:4px solid var(--ai)!important;}
+  .shift-card h3{color:var(--ai)!important;}
+  .shift-list{display:flex;flex-direction:column;gap:8px;}
+  .shift-row{display:flex;align-items:center;gap:10px;}
+  .shift-cat{
+    flex:0 0 auto;min-width:62px;text-align:center;color:#fff;font-weight:700;
+    font-size:.86rem;padding:5px 10px;border-radius:8px;font-family:'Zen Maru Gothic';
+  }
+  .shift-names{font-weight:700;font-size:1rem;word-break:break-word;line-height:1.5;}
+  .shift-empty{text-align:center;color:#9b9082;font-size:.88rem;padding:8px 6px;}
+  .shift-editor{display:flex;flex-direction:column;}
+  .se-block{padding:12px 0;border-bottom:1px solid var(--line);}
+  .se-block:last-child{border-bottom:none;}
+  .se-head{margin-bottom:9px;}
+  .se-cat{
+    display:inline-block;min-width:62px;text-align:center;color:#fff;font-weight:700;
+    font-size:.9rem;padding:5px 12px;border-radius:8px;font-family:'Zen Maru Gothic';
+  }
+  .se-picker{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:9px;}
+  .se-hint2{font-size:.84rem;color:#9b9082;}
+  .se-add{display:flex;gap:8px;}
+  .se-add .se-manual{flex:1;min-width:0;}
+  .se-add .solid{padding:11px 16px;white-space:nowrap;}
+  .se-free{margin-bottom:9px;}
+  .shift-note{
+    display:inline-block;background:var(--washi-deep);color:#6b5a3c;
+    border-radius:6px;padding:1px 8px;font-size:.92rem;
+  }
+  .shift-cat-mgr{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line);}
+  .shift-clear{
+    margin-top:12px;background:rgba(168,65,47,.08);border:1px solid var(--line);
+    color:var(--danger);border-radius:10px;padding:9px 14px;font-weight:700;
+    cursor:pointer;font-family:'BIZ UDPGothic';font-size:.9rem;
+  }
 </style>
 </head>
 <body>
@@ -358,6 +394,12 @@
 <section class="view active" id="view-timeline">
   <button class="cal-toggle" id="calToggle">📅 月で見る（カレンダー）</button>
   <div class="cal" id="cal" style="display:none;"></div>
+
+  <!-- 本日の担当（日替わりシフト） -->
+  <div class="board shift-card" id="shiftCard">
+    <h3>🧑‍🏭 <span id="shiftDate">—</span> の担当</h3>
+    <div class="shift-list" id="shiftList"></div>
+  </div>
 
   <!-- 掲示板（連絡事項） -->
   <div class="board">
@@ -400,6 +442,21 @@
 
 <!-- マスター設定 -->
 <section class="view" id="view-master">
+  <div class="m-section">
+    <h3>🧑‍🏭 担当の割り当て（その日のシフト）</h3>
+    <div class="hint">📅 <b id="shiftEditDate">—</b> の担当を割り当てます。登録した担当者を<b>タップして選択／解除</b>（複数OK）。名簿にない人は各区分の下の欄に<b>手入力</b>できます。すぐ「予定」画面の掲示板に反映され、<b>日付ごとに別々</b>なので翌日は空っぽから組み直せます。日付の切り替えは画面上の ‹ › ボタンで。担当者の登録自体は下の「🧑‍🏭 担当者」で行います。</div>
+    <div class="shift-editor" id="shiftEditor"></div>
+    <div class="shift-cat-mgr">
+      <div class="hint" style="margin-bottom:8px;">▼ 区分の追加・削除（追加した区分は「業務内容＋メンバー選択」になります）</div>
+      <div class="chip-list" id="shiftCatChips"></div>
+      <div class="add-row">
+        <input type="text" id="newShiftCat" placeholder="例：洗米">
+        <button class="solid" id="addShiftCat">追加</button>
+      </div>
+    </div>
+    <button class="shift-clear" id="shiftClearBtn">🗑 この日の担当をまとめて消す</button>
+  </div>
+
   <div class="m-section">
     <h3>🔧 作業の種類</h3>
     <div class="hint">上槽・粕はぎ・麹管理など、よく使う作業名を登録します</div>
@@ -512,6 +569,21 @@
   "use strict";
   const KEY="brewSchedule_v1";
   const START_H=5, END_H=21, HOUR_H=64;
+  /* 担当区分（日替わりシフト）の初期値。実際の区分は state.masters.shiftCats で編集できる */
+  const DEFAULT_SHIFT_CATS=["蒸米","仕込","麹","上槽","蔵出し","分析","その他","出張","お休み"];
+  const SHIFT_COLORS={
+    "蒸米":"#c0622f","仕込":"#1f4e6b","麹":"#7a5230","上槽":"#3f7a52",
+    "蔵出し":"#8a6d1f","分析":"#5a4a8a","その他":"#6b6357","出張":"#356a8c","お休み":"#9b9082"
+  };
+  const SHIFT_PALETTE=["#c0622f","#1f4e6b","#7a5230","#3f7a52","#8a6d1f","#5a4a8a","#356a8c","#a8412f","#2f7a6b","#7a3f5a"];
+  function shiftColor(cat){
+    if(SHIFT_COLORS[cat]) return SHIFT_COLORS[cat];
+    let h=0; for(let i=0;i<cat.length;i++) h=(h*31+cat.charCodeAt(i))>>>0;
+    return SHIFT_PALETTE[h%SHIFT_PALETTE.length];
+  }
+  function shiftCats(){ return (state.masters&&state.masters.shiftCats)||[]; }
+  // 「その他」と、あとから追加した区分は「業務内容（自由入力）＋メンバー選択」
+  function catHasNote(cat){ return cat==="その他" || DEFAULT_SHIFT_CATS.indexOf(cat)===-1; }
 
   /* ---- 状態の読み書き（localStorage＋メモリ予備） ---- */
   let memFallback=null;
@@ -529,19 +601,22 @@
           {name:"上槽チーム",color:"#1f4e6b"},
           {name:"分析チーム",color:"#3f7a52"}
         ],
-        members:["トシ"]
+        members:["トシ"],
+        shiftCats:DEFAULT_SHIFT_CATS.slice()
       },
       schedules:{},
-      boardByDate:{}
+      boardByDate:{},
+      shiftByDate:{}
     };
   }
   /* ---- データのバージョン管理＆自動移行（アップデートしても壊さない） ---- */
-  const DATA_VERSION=2;
+  const DATA_VERSION=4;
   function migrate(s){
     if(!s||typeof s!=="object"||!s.masters) return null;
     s.masters.tasks=s.masters.tasks||[];
     s.masters.teams=s.masters.teams||[];
     s.masters.members=s.masters.members||[];
+    s.masters.shiftCats=(s.masters.shiftCats&&s.masters.shiftCats.length)?s.masters.shiftCats:DEFAULT_SHIFT_CATS.slice();
     s.schedules=s.schedules||{};
     // 単数 member → 複数 members
     Object.values(s.schedules).forEach(arr=>arr.forEach(e=>{
@@ -558,11 +633,12 @@
     }
     delete s.board;
     s.boardByDate=s.boardByDate||{};
+    s.shiftByDate=s.shiftByDate||{};
     s.v=DATA_VERSION;
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="1.5";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="1.7";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -716,6 +792,7 @@
   /* ---- 掲示板（連絡事項） ---- */
   let postImg=null; // 投稿用に選択中の画像
   function renderBoard(){
+    renderShift();
     const key=ymd(current);
     const list=state.boardByDate[key]||[];
     const wrap=document.getElementById("posts");
@@ -762,6 +839,124 @@
     save();renderBoard();
   }
 
+  /* ---- 担当の割り当て（日替わりシフト） ---- */
+  function shiftKey(){ return ymd(current); }
+  function getShift(){ if(!state.shiftByDate) state.shiftByDate={}; return state.shiftByDate[shiftKey()]||{}; }
+  // 値を {note, members} に正規化（旧データ：配列＝メンバー、文字列＝業務内容 にも対応）
+  function normVal(v){
+    if(v&&typeof v==="object"&&!Array.isArray(v)) return {note:v.note||"", members:Array.isArray(v.members)?v.members:[]};
+    if(Array.isArray(v)) return {note:"", members:v};
+    if(typeof v==="string") return {note:v, members:[]};
+    return {note:"", members:[]};
+  }
+  function valFilled(v){ const n=normVal(v); return !!(n.note.trim()||n.members.length); }
+  function getCatVal(cat){ return normVal(getShift()[cat]); }
+  function setCatVal(cat,val){
+    const note=(val.note||"").trim();
+    const members=val.members||[];
+    let store;
+    if(catHasNote(cat)) store=(note||members.length)?{note,members}:null;
+    else store=members.length?members:null;
+    const k=shiftKey();
+    if(!state.shiftByDate) state.shiftByDate={};
+    if(!state.shiftByDate[k]) state.shiftByDate[k]={};
+    if(store==null) delete state.shiftByDate[k][cat]; else state.shiftByDate[k][cat]=store;
+    if(Object.keys(state.shiftByDate[k]).length===0) delete state.shiftByDate[k];
+  }
+
+  // メンバー選択ピッカー（タップで選択／解除＋名簿にない人は手入力）の共通部品
+  function buildPicker(getSel,setSel){
+    const picker=document.createElement("div"); picker.className="se-picker";
+    const addrow=document.createElement("div"); addrow.className="se-add";
+    addrow.innerHTML='<input type="text" class="se-manual" placeholder="名簿にない人を手入力" autocomplete="off"><button type="button" class="solid se-manual-btn">追加</button>';
+    function renderChips(){
+      picker.innerHTML="";
+      const sel=getSel();
+      const all=[...new Set([...state.masters.members,...sel])];
+      if(!all.length){ picker.innerHTML='<span class="se-hint2">登録した担当者がここに並びます（下の欄から手入力も可）</span>'; return; }
+      all.forEach(name=>{
+        const b=document.createElement("button"); b.type="button";
+        b.className="pick"+(sel.includes(name)?" on":""); b.textContent=name;
+        b.onclick=()=>{ const s=getSel(); setSel(s.includes(name)?s.filter(x=>x!==name):[...s,name]); renderChips(); };
+        picker.appendChild(b);
+      });
+    }
+    const inp=addrow.querySelector(".se-manual");
+    const addManual=()=>{ const v=inp.value.trim(); if(!v) return; const s=getSel(); if(!s.includes(v)) setSel([...s,v]); renderChips(); inp.value=""; inp.focus(); };
+    addrow.querySelector(".se-manual-btn").onclick=addManual;
+    inp.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addManual(); } });
+    renderChips();
+    return [picker,addrow];
+  }
+
+  function renderShiftBoard(){
+    const card=document.getElementById("shiftCard"); if(!card) return;
+    const sh=getShift();
+    document.getElementById("shiftDate").textContent=(current.getMonth()+1)+"/"+current.getDate();
+    const list=document.getElementById("shiftList");
+    const cats=shiftCats().filter(c=>valFilled(sh[c]));
+    if(!cats.length){
+      list.innerHTML='<div class="shift-empty">まだ担当が決まっていません（⚙️設定で入力できます）</div>';
+      return;
+    }
+    list.innerHTML="";
+    cats.forEach(c=>{
+      const n=normVal(sh[c]);
+      const parts=[];
+      if(n.note.trim()) parts.push('<span class="shift-note">'+esc(n.note.trim())+"</span>");
+      if(n.members.length) parts.push(n.members.map(esc).join("、"));
+      const row=document.createElement("div"); row.className="shift-row";
+      row.innerHTML='<span class="shift-cat" style="background:'+shiftColor(c)+'">'+esc(c)+'</span>'+
+        '<span class="shift-names">'+parts.join('　/　')+"</span>";
+      list.appendChild(row);
+    });
+  }
+
+  function renderShiftEditor(){
+    const box=document.getElementById("shiftEditor"); if(!box) return;
+    const lab=document.getElementById("shiftEditDate");
+    if(lab) lab.textContent=(current.getMonth()+1)+"/"+current.getDate()+"（"+W[current.getDay()]+"）";
+    box.innerHTML="";
+    shiftCats().forEach(cat=>{
+      const block=document.createElement("div"); block.className="se-block";
+      const head=document.createElement("div"); head.className="se-head";
+      head.innerHTML='<span class="se-cat" style="background:'+shiftColor(cat)+'">'+esc(cat)+'</span>';
+      block.appendChild(head);
+
+      if(catHasNote(cat)){
+        const note=document.createElement("input"); note.type="text"; note.className="se-free";
+        note.placeholder="業務内容を手入力（例：道具の洗浄）"; note.autocomplete="off";
+        note.value=getCatVal(cat).note;
+        note.addEventListener("input",()=>{ const cv=getCatVal(cat); cv.note=note.value; setCatVal(cat,cv); save(); renderShiftBoard(); });
+        block.appendChild(note);
+      }
+
+      const getSel=()=>getCatVal(cat).members;
+      const setSel=arr=>{ const cv=getCatVal(cat); cv.members=arr; setCatVal(cat,cv); save(); renderShiftBoard(); };
+      const [picker,addrow]=buildPicker(getSel,setSel);
+      block.appendChild(picker); block.appendChild(addrow);
+
+      box.appendChild(block);
+    });
+    renderShiftCats();
+  }
+
+  // 担当区分の追加・削除
+  function renderShiftCats(){
+    const wrap=document.getElementById("shiftCatChips"); if(!wrap) return;
+    wrap.innerHTML="";
+    shiftCats().forEach((cat,i)=>{
+      const c=document.createElement("span"); c.className="chip";
+      c.innerHTML='<span class="swatch" style="background:'+shiftColor(cat)+'"></span>'+esc(cat)+'<button class="x" aria-label="削除">×</button>';
+      c.querySelector(".x").onclick=()=>{
+        if(!confirm("区分「"+cat+"」を一覧から削除します。よろしいですか？（過去に入れた内容は表示されなくなります）")) return;
+        state.masters.shiftCats.splice(i,1); save(); renderShift();
+      };
+      wrap.appendChild(c);
+    });
+  }
+  function renderShift(){ renderShiftBoard(); renderShiftEditor(); }
+
   /* ---- マスター描画 ---- */
   function renderMaster(){
     // 作業
@@ -788,6 +983,7 @@
       c.querySelector(".x").onclick=()=>{state.masters.members.splice(i,1);save();renderMaster();fillSelects();};
       mc.appendChild(c);
     });
+    renderShiftEditor(); // 担当者の追加・削除を割り当て欄にも反映
   }
 
   function fillSelects(){
@@ -997,6 +1193,19 @@
     const v=document.getElementById("newMember").value.trim();
     if(v&&!state.masters.members.includes(v)){state.masters.members.push(v);document.getElementById("newMember").value="";save();renderMaster();fillSelects();}
   };
+  // この日の担当をまとめて消す
+  document.getElementById("shiftClearBtn").onclick=()=>{
+    const label=(current.getMonth()+1)+"/"+current.getDate();
+    if(!confirm(label+" の担当をすべて消します。よろしいですか？")) return;
+    if(state.shiftByDate) delete state.shiftByDate[shiftKey()];
+    save(); renderShift(); showToast("この日の担当を消しました");
+  };
+  // 担当区分を追加
+  document.getElementById("addShiftCat").onclick=()=>{
+    const v=document.getElementById("newShiftCat").value.trim();
+    if(v&&!state.masters.shiftCats.includes(v)){ state.masters.shiftCats.push(v); document.getElementById("newShiftCat").value=""; save(); renderShift(); }
+  };
+  document.getElementById("newShiftCat").addEventListener("keydown",e=>{ if(e.key==="Enter") document.getElementById("addShiftCat").click(); });
   // Enterで追加
   document.getElementById("newTask").addEventListener("keydown",e=>{if(e.key==="Enter")document.getElementById("addTask").click();});
   document.getElementById("newTeam").addEventListener("keydown",e=>{if(e.key==="Enter")document.getElementById("addTeam").click();});
