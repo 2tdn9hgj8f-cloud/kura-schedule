@@ -266,7 +266,7 @@
     background:var(--washi);border:1px solid var(--line);border-radius:12px;padding:11px 12px;
     position:relative;
   }
-  .post .ptext{white-space:pre-wrap;word-break:break-word;font-size:.95rem;padding-right:26px;}
+  .post .ptext{white-space:pre-wrap;word-break:break-word;font-size:.95rem;padding-right:112px;}
   .post .pimg{margin-top:8px;}
   .post .pimg img{max-width:100%;border-radius:8px;cursor:zoom-in;display:block;}
   .post .pmeta{font-size:.74rem;color:#9b9082;margin-top:6px;}
@@ -274,7 +274,19 @@
     position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;
     border:none;background:rgba(168,65,47,.1);color:var(--danger);cursor:pointer;font-size:.85rem;line-height:1;
   }
+  .post .pcopy{
+    position:absolute;top:7px;right:40px;border:1px solid var(--line);border-radius:8px;
+    background:#fff;color:var(--ai);padding:3px 8px;cursor:pointer;font-size:.76rem;
+    font-weight:700;font-family:'BIZ UDPGothic';
+  }
   .board-empty{text-align:center;color:#9b9082;font-size:.88rem;padding:14px;}
+
+  .copy-day-btn{
+    width:100%;margin:-4px 0 14px;padding:11px 14px;border:1px solid var(--ai);
+    border-radius:10px;background:#fff;color:var(--ai);font-weight:700;cursor:pointer;
+    font-family:'BIZ UDPGothic';font-size:.95rem;
+  }
+  .copy-day-btn:active,.post .pcopy:active{transform:scale(.97);}
 
   /* 自動バックアップ一覧 */
   .bk-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:.9rem;font-weight:700;}
@@ -435,6 +447,7 @@
 <section class="view active" id="view-timeline">
   <button class="cal-toggle" id="calToggle">📅 月で見る（カレンダー）</button>
   <div class="cal" id="cal" style="display:none;"></div>
+  <button type="button" class="copy-day-btn" id="copyDayBtn">📋 この日の内容をまとめてコピー</button>
 
   <!-- 本日の担当（日替わりシフト） -->
   <div class="board shift-card" id="shiftCard">
@@ -600,6 +613,7 @@
         <button class="rm" id="fImgRm" type="button" title="画像を外す">×</button>
       </div>
     </div>
+    <button type="button" class="btn-ghost" id="copyEventBtn" style="display:none;width:100%;margin-bottom:10px;">📋 この作業内容をコピー</button>
     <div class="modal-actions">
       <button class="btn-del" id="delBtn" style="display:none;">削除</button>
       <button class="btn-ghost" id="cancelBtn">やめる</button>
@@ -687,7 +701,7 @@
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="1.9";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="2.0";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -732,6 +746,56 @@
     t.textContent=msg; t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer=setTimeout(()=>t.classList.remove("show"),1400);
+  }
+
+  /* ---- 文章をコピー（LINE・メール・メモ等へ貼り付け可能） ---- */
+  function fallbackCopy(text){
+    const ta=document.createElement("textarea");
+    ta.value=text;ta.setAttribute("readonly","");
+    ta.style.position="fixed";ta.style.opacity="0";ta.style.pointerEvents="none";
+    document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,ta.value.length);
+    const ok=document.execCommand("copy");ta.remove();
+    if(!ok)throw new Error("copy failed");
+  }
+  async function copyText(text){
+    if(!text||!text.trim()){showToast("コピーする内容がありません");return;}
+    try{
+      if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(text);
+      else fallbackCopy(text);
+      showToast("コピーしました");
+    }catch(_){
+      try{fallbackCopy(text);showToast("コピーしました");}
+      catch(e){showToast("コピーできませんでした");}
+    }
+  }
+  function fullDateLabel(d){return d.getFullYear()+"年"+(d.getMonth()+1)+"月"+d.getDate()+"日（"+W[d.getDay()]+"）";}
+  function eventCopyText(ev){
+    const lines=["【作業】"+(ev.task||"（未入力）"),"時間："+(ev.start||"—")+"～"+(ev.end||"—")];
+    if(ev.members&&ev.members.length)lines.push("担当："+ev.members.join("、"));
+    if(ev.team)lines.push("チーム："+ev.team);
+    if(ev.memo)lines.push("メモ："+ev.memo);
+    return lines.join("\n");
+  }
+  function dayCopyText(){
+    const key=ymd(current),lines=[fullDateLabel(current)];
+    const sh=getShift(),cats=shiftCats().filter(c=>valFilled(sh[c]));
+    lines.push("","【担当】");
+    if(!cats.length)lines.push("なし");
+    else cats.forEach(c=>{
+      const n=normVal(sh[c]),parts=[];
+      if(n.note.trim())parts.push(n.note.trim());
+      if(n.members.length)parts.push(n.members.join("、"));
+      lines.push(c+"："+parts.join(" / "));
+    });
+    const tasks=(state.schedules[key]||[]).slice().sort((a,b)=>timeToMin(a.start)-timeToMin(b.start));
+    lines.push("","【作業予定】");
+    if(!tasks.length)lines.push("なし");
+    else tasks.forEach((ev,i)=>{if(i)lines.push("");lines.push(eventCopyText(ev));});
+    const posts=(state.boardByDate[key]||[]).slice().sort((a,b)=>a.ts-b.ts);
+    lines.push("","【連絡事項】");
+    if(!posts.length)lines.push("なし");
+    else posts.forEach(p=>lines.push("・"+(p.text||"写真あり")));
+    return lines.join("\n");
   }
 
   /* ===== クラウド同期（Supabase）：全端末で同じデータを共有 ===== */
@@ -1003,6 +1067,7 @@
       const stamp=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
       const el=document.createElement("div");el.className="post";
       el.innerHTML=
+        '<button type="button" class="pcopy" title="コピー">📋 コピー</button>'+
         '<button class="pdel" title="削除">×</button>'+
         (p.text?'<div class="ptext">'+esc(p.text)+"</div>":"")+
         (p.image?'<div class="pimg"><img src="'+p.image+'" alt="連絡画像"></div>':"")+
@@ -1011,6 +1076,7 @@
         state.boardByDate[key]=(state.boardByDate[key]||[]).filter(x=>x.id!==p.id);
         save();renderBoard();
       };
+      el.querySelector(".pcopy").onclick=()=>copyText(p.text||"写真あり");
       const im=el.querySelector(".pimg img");
       if(im)im.onclick=()=>openLightbox(p.image);
       wrap.appendChild(el);
@@ -1266,6 +1332,7 @@
       document.getElementById("fMemo").value=ev.memo||"";
       setModalImg(ev.image||null);
       document.getElementById("delBtn").style.display="block";
+      document.getElementById("copyEventBtn").style.display="block";
     }else{
       document.getElementById("modalTitle").textContent="作業を追加";
       document.getElementById("editId").value="";
@@ -1276,6 +1343,7 @@
       document.getElementById("fMemo").value="";
       setModalImg(null);
       document.getElementById("delBtn").style.display="none";
+      document.getElementById("copyEventBtn").style.display="none";
     }
     document.getElementById("fFile").value="";
     document.getElementById("memberInput").value="";
@@ -1331,6 +1399,12 @@
   document.getElementById("saveBtn").onclick=saveEvent;
   document.getElementById("cancelBtn").onclick=closeModal;
   document.getElementById("delBtn").onclick=delEvent;
+  document.getElementById("copyEventBtn").onclick=()=>{
+    const id=document.getElementById("editId").value;
+    const ev=(state.schedules[ymd(current)]||[]).find(x=>x.id===id);
+    if(ev)copyText(eventCopyText(ev));
+  };
+  document.getElementById("copyDayBtn").onclick=()=>copyText(dayCopyText());
   overlay.onclick=e=>{if(e.target===overlay)closeModal();};
 
   // 掲示板：投稿・画像選択・画像削除
