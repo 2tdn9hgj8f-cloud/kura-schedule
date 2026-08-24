@@ -358,9 +358,50 @@
     color:var(--danger);border-radius:10px;padding:9px 14px;font-weight:700;
     cursor:pointer;font-family:'BIZ UDPGothic';font-size:.9rem;
   }
+
+  /* ===== メンバーログイン ===== */
+  body.auth-locked > .warn-banner,
+  body.auth-locked > header,
+  body.auth-locked > .tabs,
+  body.auth-locked > section.view,
+  body.auth-locked > .fab{display:none!important;}
+  .auth-screen{
+    min-height:100vh;padding:28px 18px;display:flex;align-items:center;justify-content:center;
+    background:var(--washi);
+  }
+  body:not(.auth-locked) .auth-screen{display:none;}
+  .auth-card{
+    width:100%;max-width:440px;background:#fff;border:1px solid var(--line);
+    border-top:6px solid var(--ai);border-radius:18px;padding:26px 20px;
+    box-shadow:var(--shadow-lg);
+  }
+  .auth-brand{
+    font-family:'Zen Maru Gothic',sans-serif;color:var(--ai);font-size:1.55rem;
+    font-weight:700;text-align:center;margin-bottom:8px;
+  }
+  .auth-lead{text-align:center;color:#6b6357;font-size:.92rem;margin-bottom:22px;}
+  .auth-card label{display:block;color:var(--kura);font-size:.86rem;font-weight:700;margin-bottom:6px;}
+  .auth-card input[type=email]{margin-bottom:12px;}
+  .auth-submit{width:100%;}
+  .auth-note{font-size:.78rem;color:#8a8073;margin-top:14px;text-align:center;}
+  .auth-message{min-height:1.6em;margin-top:12px;font-size:.86rem;font-weight:700;text-align:center;color:var(--ai);}
+  .auth-message.err{color:var(--danger);}
 </style>
 </head>
-<body>
+<body class="auth-locked">
+
+
+<section class="auth-screen" id="authScreen" aria-labelledby="authTitle">
+  <div class="auth-card">
+    <div class="auth-brand" id="authTitle">🍶 蔵スケジュール</div>
+    <p class="auth-lead">登録済みメンバー専用です。<br>メールに届くログインリンクから入れます。</p>
+    <label for="authEmail">メールアドレス</label>
+    <input type="email" id="authEmail" inputmode="email" autocomplete="email" placeholder="name@example.com">
+    <button type="button" class="solid auth-submit" id="authMagicBtn">ログインメールを送る</button>
+    <div class="auth-message" id="authMessage" role="status" aria-live="polite"></div>
+    <p class="auth-note">招待されていないメールアドレスでは利用できません。</p>
+  </div>
+</section>
 
 <div class="warn-banner" id="warnBanner" style="display:none;">
   ⚠️ いまの開き方では、入力したデータが保存されません。<br>
@@ -488,6 +529,13 @@
     </div>
   </div>
 
+
+  <div class="m-section">
+    <h3>🔐 ログイン中のメンバー</h3>
+    <div class="hint">現在：<b id="authUser">確認中…</b></div>
+    <button type="button" class="btn-ghost" id="logoutBtn">ログアウト</button>
+  </div>
+
   <div class="m-section">
     <h3>💾 データの管理</h3>
     <div class="hint">アプリ（HTMLファイル）を同じ場所に上書きしても、ここのデータは消えません。端末を替える時やブラウザを掃除する前は、バックアップを書き出しておくと安心です。</div>
@@ -499,7 +547,7 @@
     </div>
     <div id="backupList" style="margin-top:14px;"></div>
     <div style="font-size:.78rem;color:#9b9082;margin-top:12px;">
-      アプリ v<span id="appVer">—</span> ／ データ形式 v<span id="dataVer">—</span> ／ 保存先：この端末・このブラウザ
+      アプリ v<span id="appVer">—</span> ／ データ形式 v<span id="dataVer">—</span> ／ 保存先：ログインメンバー共有（Supabase）
     </div>
   </div>
 </section>
@@ -639,7 +687,7 @@
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="1.8";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="1.9";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -702,15 +750,84 @@
     if(s.masters){ w+=(s.masters.members||[]).length+(s.masters.tasks||[]).length; }
     return w;
   }
-  function initCloud(){
-    if(!window.supabase || !SUPABASE_URL || !SUPABASE_KEY){ return; }
-    try{ sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY); }
-    catch(e){ console.warn("cloud init失敗",e); cloudStatus("☁️ 接続失敗"); return; }
-    cloudStatus("☁️ 接続中…");
-    pullState(true);
+  let cloudStarted=false;
+
+  function authMessage(msg,isError){
+    const el=document.getElementById("authMessage");
+    if(!el)return;
+    el.textContent=msg||"";
+    el.classList.toggle("err",!!isError);
+  }
+  function authBusy(on){
+    const btn=document.getElementById("authMagicBtn");
+    if(btn){btn.disabled=on;btn.textContent=on?"送信中…":"ログインメールを送る";}
+  }
+  function showLogin(){
+    document.body.classList.add("auth-locked");
+    authBusy(false);
+  }
+  async function requestMagicLink(){
+    const input=document.getElementById("authEmail");
+    const email=(input.value||"").trim().toLowerCase();
+    if(!email || !email.includes("@")){authMessage("メールアドレスを確認してください",true);return;}
+    if(!sb){authMessage("ログイン機能に接続できません",true);return;}
+    authBusy(true);authMessage("");
+    try{
+      const redirectTo=location.origin+location.pathname;
+      const {error}=await sb.auth.signInWithOtp({
+        email,
+        options:{emailRedirectTo:redirectTo,shouldCreateUser:false}
+      });
+      if(error)throw error;
+      authMessage("ログイン用メールを送りました。メール内のリンクを押してください");
+    }catch(e){
+      console.warn("login mail失敗",e);
+      authMessage("ログインできません。管理者に登録状況を確認してください",true);
+    }finally{authBusy(false);}
+  }
+  async function signOutMember(){
+    const btn=document.getElementById("logoutBtn");
+    if(btn)btn.disabled=true;
+    try{
+      cloudStarted=false;cloudReady=false;
+      if(sb){try{await sb.removeAllChannels();}catch(_){ } await sb.auth.signOut();}
+      try{localStorage.removeItem(KEY);localStorage.removeItem(BK_KEY);}catch(_){ }
+      state=migrate(loadState());renderAll();
+      showLogin();authMessage("ログアウトしました");
+    }catch(e){
+      showToast("ログアウトできませんでした");
+    }finally{if(btn)btn.disabled=false;}
+  }
+  function subscribeCloud(){
     sb.channel("kura_state_ch")
-      .on("postgres_changes",{event:"*",schema:"public",table:"kura_state",filter:"id=eq."+CLOUD_ID},()=>{ refetch(); })
-      .subscribe(st=>{ if(st==="SUBSCRIBED"){ cloudReady=true; cloudStatus("☁️ みんなと同期"); } });
+      .on("postgres_changes",{event:"*",schema:"public",table:"kura_state",filter:"id=eq."+CLOUD_ID},()=>{refetch();})
+      .subscribe(st=>{if(st==="SUBSCRIBED"){cloudReady=true;cloudStatus("☁️ メンバー同期");}});
+  }
+  async function showApp(session){
+    const userEl=document.getElementById("authUser");
+    if(userEl)userEl.textContent=(session&&session.user&&session.user.email)||"ログイン済み";
+    if(cloudStarted){document.body.classList.remove("auth-locked");return;}
+    cloudStarted=true;
+    cloudStatus("☁️ 接続中…");
+    await pullState(true);
+    subscribeCloud();
+    document.body.classList.remove("auth-locked");
+  }
+  async function initCloud(){
+    if(!window.supabase||!SUPABASE_URL||!SUPABASE_KEY){
+      authMessage("ログイン機能を読み込めませんでした",true);return;
+    }
+    try{sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);}
+    catch(e){console.warn("cloud init失敗",e);authMessage("ログイン機能に接続できません",true);return;}
+    document.getElementById("authMagicBtn").onclick=requestMagicLink;
+    document.getElementById("authEmail").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();requestMagicLink();}});
+    document.getElementById("logoutBtn").onclick=signOutMember;
+    const {data,error}=await sb.auth.getSession();
+    if(error){authMessage("ログイン状態を確認できません",true);return;}
+    if(data&&data.session)await showApp(data.session);else showLogin();
+    sb.auth.onAuthStateChange((_event,session)=>{
+      setTimeout(()=>{if(session)showApp(session);else showLogin();},0);
+    });
   }
   async function pullState(initial){
     if(!sb) return;
@@ -720,8 +837,7 @@
       cloudReady=true;
       const remote=data&&data.data;
       if(!remote){ pushState(true); }                                  // クラウドが空 → 今のデータで初期化
-      else if(initial && stateWeight(remote)<stateWeight(state)){ pushState(true); } // 手元が新しい/多い → 手元を採用（初回のみ）
-      else { applyRemote(remote); }                                    // クラウドのデータを採用
+      else { applyRemote(remote); }                                    // クラウドを正本として採用
       cloudStatus("☁️ みんなと同期");
     }catch(e){ console.warn(e); }
   }
