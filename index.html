@@ -31,6 +31,7 @@
     color:var(--ink);
     font-size:16px;
     line-height:1.6;
+    overflow-x:hidden;
     background-image:radial-gradient(rgba(122,82,48,.04) 1px,transparent 1px);
     background-size:18px 18px;
   }
@@ -96,6 +97,34 @@
   .view{display:none;padding:16px;max-width:760px;margin:0 auto;}
   .view.active{display:block;}
 
+  /* 工程ページ */
+  .page-tabs{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+    margin:0 0 14px;
+  }
+  .page-tab{
+    min-width:0;min-height:46px;padding:8px 6px;border:1.5px solid var(--line);
+    border-radius:10px;background:#fff;color:#746b5f;font-family:'BIZ UDPGothic';
+    font-size:.86rem;font-weight:700;line-height:1.25;cursor:pointer;white-space:normal;
+  }
+  .page-tab.active{background:var(--ai);border-color:var(--ai);color:#fff;box-shadow:var(--shadow);}
+  .page-tab:active{transform:scale(.98);}
+  .handover-card{
+    background:#fff;border:1px solid var(--line);border-top:4px solid #5a4a8a;
+    border-radius:14px;padding:14px;margin-bottom:16px;box-shadow:var(--shadow);
+  }
+  .handover-card h3{font-size:1.02rem;color:#5a4a8a;margin-bottom:8px;}
+  .handover-card textarea{resize:vertical;min-height:82px;}
+  .handover-foot{
+    display:flex;justify-content:space-between;gap:8px;margin-top:5px;
+    color:#9b9082;font-size:.74rem;line-height:1.4;
+  }
+  .drag-hint{
+    margin:2px 0 12px;padding:9px 11px;background:var(--washi-deep);
+    border:1px dashed var(--line);border-radius:10px;color:#6b6357;
+    font-size:.79rem;font-weight:700;line-height:1.45;
+  }
+
   /* ===== タイムライン ===== */
   .tl-wrap{position:relative;margin-top:8px;}
   .timeline{position:relative;}
@@ -111,18 +140,39 @@
     position:absolute;left:52px;right:0;top:0;bottom:0;
   }
   .ev{
-    position:absolute;border-radius:10px;padding:7px 10px;color:#fff;
+    position:absolute;border-radius:10px;padding:7px 34px 7px 10px;color:#fff;
     box-shadow:var(--shadow);overflow:hidden;cursor:pointer;
     border-left:5px solid rgba(255,255,255,.55);
-    transition:transform .12s,box-shadow .12s;
+    transition:transform .12s,box-shadow .12s;user-select:none;
   }
   .ev:active{transform:scale(.985);}
   .ev .ev-task{font-weight:700;font-size:.95rem;line-height:1.25;}
   .ev .ev-meta{font-size:.76rem;opacity:.95;margin-top:2px;}
   .ev .ev-memo{font-size:.72rem;opacity:.88;margin-top:3px;font-style:italic;}
-  .ev.small{padding:3px 8px;}
+  .ev.small{padding:3px 30px 3px 8px;}
   .ev.small .ev-task{font-size:.82rem;}
   .ev.small .ev-meta,.ev.small .ev-memo{display:none;}
+  .ev-drag{
+    position:absolute;right:4px;top:4px;width:25px;height:25px;border-radius:7px;
+    display:grid;place-items:center;background:rgba(255,255,255,.24);color:#fff;
+    font-size:1rem;font-weight:700;line-height:1;cursor:grab;touch-action:none;
+  }
+  .ev-drag:active{cursor:grabbing;background:rgba(255,255,255,.38);}
+  .ev.drag-source{opacity:.42;}
+  .drag-ghost{
+    position:fixed;z-index:310;left:0;top:0;max-width:calc(100vw - 32px);
+    padding:9px 14px;border-radius:10px;color:#fff;font-weight:700;
+    box-shadow:var(--shadow-lg);pointer-events:none;transform:translate(-50%,-50%);
+    opacity:.94;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .drop-line{
+    position:absolute;left:0;right:0;height:3px;background:#c0622f;z-index:20;
+    pointer-events:none;box-shadow:0 0 0 1px rgba(255,255,255,.75);
+  }
+  .drop-line span{
+    position:absolute;right:2px;top:-13px;background:#c0622f;color:#fff;
+    border-radius:6px;padding:1px 6px;font-size:.7rem;font-weight:700;
+  }
 
   .empty{
     text-align:center;color:#9b9082;padding:48px 20px;
@@ -316,7 +366,7 @@
   .res-empty{text-align:center;color:#9b9082;padding:42px 16px;border:2px dashed var(--line);border-radius:14px;}
 
   /* 作業カードの画像マーク */
-  .ev .ev-cam{position:absolute;top:5px;right:7px;font-size:.8rem;}
+  .ev .ev-cam{position:absolute;top:5px;right:34px;font-size:.8rem;}
 
   /* 画像の拡大表示 */
   .lightbox{
@@ -398,6 +448,10 @@
   .auth-note{font-size:.78rem;color:#8a8073;margin-top:14px;text-align:center;}
   .auth-message{min-height:1.6em;margin-top:12px;font-size:.86rem;font-weight:700;text-align:center;color:var(--ai);}
   .auth-message.err{color:var(--danger);}
+
+  @media (min-width:600px){
+    .page-tabs{grid-template-columns:repeat(4,minmax(0,1fr));}
+  }
 </style>
 </head>
 <body class="auth-locked">
@@ -447,6 +501,16 @@
 <section class="view active" id="view-timeline">
   <button class="cal-toggle" id="calToggle">📅 月で見る（カレンダー）</button>
   <div class="cal" id="cal" style="display:none;"></div>
+  <div class="page-tabs" id="pageTabs" role="tablist" aria-label="工程ページ"></div>
+
+  <div class="handover-card">
+    <h3>📝 <span id="handoverTitle">全体</span>の引き継ぎ事項</h3>
+    <textarea id="handoverText" rows="3" placeholder="この工程で次の担当へ引き継ぐことを入力"></textarea>
+    <div class="handover-foot">
+      <span id="handoverDate">—</span>
+      <span>入力すると自動保存</span>
+    </div>
+  </div>
   <button type="button" class="copy-day-btn" id="copyDayBtn">📋 この日の内容をまとめてコピー</button>
 
   <!-- 本日の担当（日替わりシフト） -->
@@ -473,19 +537,20 @@
     </div>
     <div class="posts" id="posts"></div>
   </div>
+  <div class="drag-hint">⠿ を長押しして、コピー先の時間へドラッグすると作業カードを複製できます</div>
   <div class="tl-wrap">
     <div class="timeline" id="timeline"></div>
   </div>
   <div class="empty" id="emptyMsg" style="display:none;">
     <div class="big">🍶</div>
-    <div>この日の予定はまだありません</div>
+    <div><span id="emptyPageName">全体</span>の予定はまだありません</div>
     <div style="font-size:.85rem;margin-top:4px;">右下の ＋ から作業を追加できます</div>
   </div>
 </section>
 
 <!-- 検索・履歴 -->
 <section class="view" id="view-search">
-  <input type="text" id="searchBox" class="search-box" placeholder="🔍 作業名・担当者・連絡事項でさがす" autocomplete="off">
+  <input type="text" id="searchBox" class="search-box" placeholder="🔍 作業名・工程・担当者・連絡事項でさがす" autocomplete="off">
   <div class="filter-chips">
     <button class="fchip on" data-f="all">すべて</button>
     <button class="fchip" data-f="task">作業予定</button>
@@ -578,6 +643,10 @@
       <datalist id="taskList"></datalist>
     </div>
     <div class="field">
+      <label>表示する工程ページ</label>
+      <select id="fPage"></select>
+    </div>
+    <div class="field">
       <label>時間</label>
       <div class="time-pair">
         <input type="time" id="fStart" value="08:00">
@@ -632,6 +701,28 @@
   "use strict";
   const KEY="brewSchedule_v1";
   const START_H=5, END_H=21, HOUR_H=64;
+  const PAGE_DEFS=[
+    {id:"all",label:"全体"},
+    {id:"wash",label:"洗米・蒸米"},
+    {id:"brew",label:"仕込"},
+    {id:"koji",label:"麹"},
+    {id:"press",label:"上槽・粕"},
+    {id:"filter",label:"濾過・蔵出し"},
+    {id:"event",label:"イベント"}
+  ];
+  let currentPage="all";
+  function pageLabel(id){const p=PAGE_DEFS.find(x=>x.id===id);return p?p.label:"全体";}
+  function normalizePageId(id){return PAGE_DEFS.some(x=>x.id===id)?id:"all";}
+  function inferPageFromEvent(e){
+    const text=[e&&e.task,e&&e.memo,e&&e.team].filter(Boolean).join(" ");
+    if(/イベント|蔵開き|試飲|見学|出店|販売/.test(text))return "event";
+    if(/麹/.test(text))return "koji";
+    if(/洗米|蒸米|浸漬/.test(text))return "wash";
+    if(/上槽|ヤブタ|粕/.test(text))return "press";
+    if(/濾過|ろ過|蔵出し|瓶詰|火入/.test(text))return "filter";
+    if(/仕込/.test(text))return "brew";
+    return "all";
+  }
   /* 担当区分（日替わりシフト）の初期値。実際の区分は state.masters.shiftCats で編集できる */
   const DEFAULT_SHIFT_CATS=["蒸米","仕込","麹","上槽","蔵出し","分析","その他","出張","お休み"];
   const SHIFT_COLORS={
@@ -669,11 +760,12 @@
       },
       schedules:{},
       boardByDate:{},
-      shiftByDate:{}
+      shiftByDate:{},
+      handoverByDate:{}
     };
   }
   /* ---- データのバージョン管理＆自動移行（アップデートしても壊さない） ---- */
-  const DATA_VERSION=4;
+  const DATA_VERSION=5;
   function migrate(s){
     if(!s||typeof s!=="object"||!s.masters) return null;
     s.masters.tasks=s.masters.tasks||[];
@@ -685,6 +777,7 @@
     Object.values(s.schedules).forEach(arr=>arr.forEach(e=>{
       if(e.members===undefined) e.members = e.member ? [e.member] : [];
       delete e.member;
+      e.page=PAGE_DEFS.some(p=>p.id===e.page)?e.page:inferPageFromEvent(e);
     }));
     // 全体掲示板 → 日付別 boardByDate
     if(Array.isArray(s.board)){
@@ -697,11 +790,12 @@
     delete s.board;
     s.boardByDate=s.boardByDate||{};
     s.shiftByDate=s.shiftByDate||{};
+    s.handoverByDate=s.handoverByDate||{};
     s.v=DATA_VERSION;
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="2.0";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="3.0";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -769,15 +863,19 @@
     }
   }
   function fullDateLabel(d){return d.getFullYear()+"年"+(d.getMonth()+1)+"月"+d.getDate()+"日（"+W[d.getDay()]+"）";}
+  function handoverFor(dateKey,pageId){
+    const day=(state.handoverByDate&&state.handoverByDate[dateKey])||{};
+    return typeof day==="object"?(day[normalizePageId(pageId)]||""):"";
+  }
   function eventCopyText(ev){
-    const lines=["【作業】"+(ev.task||"（未入力）"),"時間："+(ev.start||"—")+"～"+(ev.end||"—")];
+    const lines=["【作業】"+(ev.task||"（未入力）"),"工程："+pageLabel(normalizePageId(ev.page)),"時間："+(ev.start||"—")+"～"+(ev.end||"—")];
     if(ev.members&&ev.members.length)lines.push("担当："+ev.members.join("、"));
     if(ev.team)lines.push("チーム："+ev.team);
     if(ev.memo)lines.push("メモ："+ev.memo);
     return lines.join("\n");
   }
   function dayCopyText(){
-    const key=ymd(current),lines=[fullDateLabel(current)];
+    const key=ymd(current),lines=[fullDateLabel(current),"工程："+pageLabel(currentPage)];
     const sh=getShift(),cats=shiftCats().filter(c=>valFilled(sh[c]));
     lines.push("","【担当】");
     if(!cats.length)lines.push("なし");
@@ -787,7 +885,10 @@
       if(n.members.length)parts.push(n.members.join("、"));
       lines.push(c+"："+parts.join(" / "));
     });
-    const tasks=(state.schedules[key]||[]).slice().sort((a,b)=>timeToMin(a.start)-timeToMin(b.start));
+    lines.push("","【引き継ぎ事項】");
+    lines.push(handoverFor(key,currentPage)||"なし");
+    const tasks=(state.schedules[key]||[]).filter(e=>currentPage==="all"||normalizePageId(e.page)===currentPage)
+      .slice().sort((a,b)=>timeToMin(a.start)-timeToMin(b.start));
     lines.push("","【作業予定】");
     if(!tasks.length)lines.push("なし");
     else tasks.forEach((ev,i)=>{if(i)lines.push("");lines.push(eventCopyText(ev));});
@@ -811,6 +912,7 @@
     w+=Object.keys(s.schedules||{}).length;
     w+=Object.keys(s.boardByDate||{}).length;
     w+=Object.keys(s.shiftByDate||{}).length;
+    w+=Object.keys(s.handoverByDate||{}).length;
     if(s.masters){ w+=(s.masters.members||[]).length+(s.masters.tasks||[]).length; }
     return w;
   }
@@ -959,9 +1061,134 @@
     document.getElementById("dSub").textContent=sub;
   }
 
+  /* ---- 工程ページ／日付別の引き継ぎ事項 ---- */
+  function renderPageTabs(){
+    const box=document.getElementById("pageTabs");
+    box.innerHTML="";
+    PAGE_DEFS.forEach(p=>{
+      const b=document.createElement("button");
+      b.type="button";b.className="page-tab"+(p.id===currentPage?" active":"");
+      b.dataset.page=p.id;b.setAttribute("role","tab");
+      b.setAttribute("aria-selected",p.id===currentPage?"true":"false");
+      b.textContent=p.label;
+      b.onclick=()=>{
+        currentPage=p.id;
+        renderPageTabs();renderHandover();renderTimeline();
+      };
+      box.appendChild(b);
+    });
+  }
+  function renderHandover(){
+    const key=ymd(current),label=pageLabel(currentPage);
+    document.getElementById("handoverTitle").textContent=label;
+    document.getElementById("handoverDate").textContent=(current.getMonth()+1)+"/"+current.getDate()+" の記録";
+    const ta=document.getElementById("handoverText");
+    ta.value=handoverFor(key,currentPage);
+    ta.placeholder=label+"で次の担当へ引き継ぐことを入力";
+    document.getElementById("copyDayBtn").textContent="📋 "+label+"の内容をまとめてコピー";
+    document.getElementById("emptyPageName").textContent=label;
+  }
+  function saveHandover(){
+    const key=ymd(current),value=document.getElementById("handoverText").value;
+    if(!state.handoverByDate)state.handoverByDate={};
+    if(!state.handoverByDate[key]||typeof state.handoverByDate[key]!=="object"||Array.isArray(state.handoverByDate[key]))state.handoverByDate[key]={};
+    if(value)state.handoverByDate[key][currentPage]=value;
+    else{
+      delete state.handoverByDate[key][currentPage];
+      if(!Object.keys(state.handoverByDate[key]).length)delete state.handoverByDate[key];
+    }
+    save();
+  }
+
   /* ---- タイムライン描画 ---- */
   function timeToMin(t){const[h,m]=t.split(":").map(Number);return h*60+m;}
+  function minToTime(min){
+    const m=Math.max(0,Math.round(min));
+    return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+  }
   function overlaps(a,b){return timeToMin(a.start)<timeToMin(b.end)&&timeToMin(b.start)<timeToMin(a.end);}
+
+  let desktopDragEvent=null,touchDrag=null,suppressOpenUntil=0;
+  function dropMinuteFromClientY(lanes,clientY){
+    const rect=lanes.getBoundingClientRect();
+    const raw=START_H*60+(clientY-rect.top)/HOUR_H*60;
+    return Math.round(raw/15)*15;
+  }
+  function dropIsInside(lanes,clientX,clientY){
+    const r=lanes.getBoundingClientRect();
+    return clientX>=r.left&&clientX<=r.right&&clientY>=r.top&&clientY<=r.bottom;
+  }
+  function clearDropLine(lanes){const line=lanes&&lanes.querySelector(".drop-line");if(line)line.remove();}
+  function updateDropLine(lanes,clientY,ev){
+    let line=lanes.querySelector(".drop-line");
+    if(!line){line=document.createElement("div");line.className="drop-line";line.innerHTML="<span></span>";lanes.appendChild(line);}
+    const duration=Math.max(15,timeToMin(ev.end)-timeToMin(ev.start));
+    const start=Math.max(START_H*60,Math.min(END_H*60-duration,dropMinuteFromClientY(lanes,clientY)));
+    line.style.top=((start-START_H*60)/60*HOUR_H)+"px";
+    line.querySelector("span").textContent=minToTime(start);
+    return start;
+  }
+  function copyEventAt(ev,startMinutes){
+    const total=(END_H-START_H)*60;
+    const duration=Math.max(15,Math.min(total,timeToMin(ev.end)-timeToMin(ev.start)));
+    const snapped=Math.round(startMinutes/15)*15;
+    const start=Math.max(START_H*60,Math.min(END_H*60-duration,snapped));
+    const copy={...ev,
+      id:"e"+Date.now()+Math.random().toString(36).slice(2,6),
+      page:normalizePageId(ev.page),start:minToTime(start),end:minToTime(start+duration),
+      members:Array.isArray(ev.members)?[...ev.members]:[]
+    };
+    delete copy._col;
+    const key=ymd(current);
+    if(!state.schedules[key])state.schedules[key]=[];
+    state.schedules[key].push(copy);
+    save();renderTimeline();syncCal();
+    showToast(copy.start+" に作業を複製しました");
+  }
+  function bindTouchDrag(handle,card,ev,lanes){
+    let holdTimer=null,startX=0,startY=0,pointerId=null;
+    function cancelHold(){clearTimeout(holdTimer);holdTimer=null;}
+    function cleanup(){
+      cancelHold();clearDropLine(lanes);card.classList.remove("drag-source");
+      if(touchDrag&&touchDrag.ghost)touchDrag.ghost.remove();
+      touchDrag=null;
+    }
+    handle.addEventListener("pointerdown",e=>{
+      if(e.pointerType==="mouse")return;
+      e.stopPropagation();startX=e.clientX;startY=e.clientY;pointerId=e.pointerId;
+      try{handle.setPointerCapture(pointerId);}catch(_){ }
+      holdTimer=setTimeout(()=>{
+        const ghost=document.createElement("div");ghost.className="drag-ghost";
+        ghost.style.background=card.style.background;ghost.textContent="＋ "+ev.task;
+        document.body.appendChild(ghost);card.classList.add("drag-source");
+        touchDrag={ev,ghost,lastX:startX,lastY:startY};
+        ghost.style.left=startX+"px";ghost.style.top=startY+"px";
+        updateDropLine(lanes,startY,ev);
+        if(navigator.vibrate)navigator.vibrate(20);
+      },420);
+    });
+    handle.addEventListener("pointermove",e=>{
+      if(e.pointerType==="mouse")return;
+      if(!touchDrag){if(Math.hypot(e.clientX-startX,e.clientY-startY)>10)cancelHold();return;}
+      e.preventDefault();e.stopPropagation();
+      touchDrag.lastX=e.clientX;touchDrag.lastY=e.clientY;
+      touchDrag.ghost.style.left=e.clientX+"px";touchDrag.ghost.style.top=e.clientY+"px";
+      updateDropLine(lanes,e.clientY,ev);
+    });
+    function finish(e,cancelled){
+      if(e.pointerType==="mouse")return;
+      const active=touchDrag&&touchDrag.ev===ev;
+      const x=active?touchDrag.lastX:e.clientX,y=active?touchDrag.lastY:e.clientY;
+      const target=active?dropMinuteFromClientY(lanes,y):0;
+      const inside=active&&dropIsInside(lanes,x,y);
+      cleanup();
+      try{handle.releasePointerCapture(pointerId);}catch(_){ }
+      if(active){suppressOpenUntil=Date.now()+450;if(!cancelled&&inside)copyEventAt(ev,target);else if(!cancelled)showToast("時間軸の中で指を離してください");}
+    }
+    handle.addEventListener("pointerup",e=>finish(e,false));
+    handle.addEventListener("pointercancel",e=>finish(e,true));
+    handle.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();});
+  }
 
   function renderTimeline(){
     const tl=document.getElementById("timeline");
@@ -978,7 +1205,20 @@
     lanes.style.height=((END_H-START_H)*HOUR_H)+"px";
     tl.appendChild(lanes);
 
-    const list=(state.schedules[ymd(current)]||[]).slice()
+    lanes.addEventListener("dragover",e=>{
+      if(!desktopDragEvent)return;
+      e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect="copy";
+      updateDropLine(lanes,e.clientY,desktopDragEvent);
+    });
+    lanes.addEventListener("dragleave",e=>{if(!lanes.contains(e.relatedTarget))clearDropLine(lanes);});
+    lanes.addEventListener("drop",e=>{
+      if(!desktopDragEvent)return;
+      e.preventDefault();const ev=desktopDragEvent;desktopDragEvent=null;
+      const target=dropMinuteFromClientY(lanes,e.clientY);clearDropLine(lanes);copyEventAt(ev,target);
+    });
+
+    const list=(state.schedules[ymd(current)]||[])
+      .filter(ev=>currentPage==="all"||normalizePageId(ev.page)===currentPage).slice()
       .sort((a,b)=>timeToMin(a.start)-timeToMin(b.start));
 
     document.getElementById("emptyMsg").style.display=list.length?"none":"block";
@@ -997,6 +1237,8 @@
     list.forEach(ev=>{
       const team=state.masters.teams.find(t=>t.name===ev.team);
       const color=team?team.color:"#666";
+      const col=Number.isFinite(ev._col)?ev._col:0;
+      delete ev._col;
       const top=(timeToMin(ev.start)-START_H*60)/60*HOUR_H;
       const dur=timeToMin(ev.end)-timeToMin(ev.start);
       const height=Math.max(26,dur/60*HOUR_H-4);
@@ -1005,16 +1247,25 @@
       el.className="ev"+(height<46?" small":"");
       el.style.top=top+"px";
       el.style.height=height+"px";
-      el.style.left=(ev._col*w)+"%";
+      el.style.left=(col*w)+"%";
       el.style.width="calc("+w+"% - 6px)";
       el.style.background=color;
       const who=(ev.members&&ev.members.length)?" / "+ev.members.map(esc).join("、"):"";
       el.innerHTML=
+        '<span class="ev-drag" role="button" aria-label="長押しして作業を複製" title="ドラッグして複製">⠿</span>'+
         (ev.image?'<span class="ev-cam">📷</span>':"")+
         '<div class="ev-task">'+esc(ev.task)+"</div>"+
-        '<div class="ev-meta">'+ev.start+"–"+ev.end+who+"</div>"+
+        '<div class="ev-meta">'+ev.start+"–"+ev.end+(currentPage==="all"?" · "+esc(pageLabel(normalizePageId(ev.page))):"")+who+"</div>"+
         (ev.memo?'<div class="ev-memo">'+esc(ev.memo)+"</div>":"");
-      el.onclick=()=>openModal(ev);
+      const handle=el.querySelector(".ev-drag");
+      handle.draggable=true;
+      handle.addEventListener("dragstart",e=>{
+        e.stopPropagation();desktopDragEvent=ev;el.classList.add("drag-source");
+        if(e.dataTransfer){e.dataTransfer.effectAllowed="copy";e.dataTransfer.setData("text/plain",ev.id);}
+      });
+      handle.addEventListener("dragend",()=>{desktopDragEvent=null;clearDropLine(lanes);el.classList.remove("drag-source");});
+      bindTouchDrag(handle,el,ev,lanes);
+      el.onclick=e=>{if(Date.now()<suppressOpenUntil||e.target.closest(".ev-drag"))return;openModal(ev);};
       lanes.appendChild(el);
     });
   }
@@ -1251,6 +1502,10 @@
     // 作業名は手入力可（候補としてマスターを提示）
     const dl=document.getElementById("taskList"); dl.innerHTML="";
     state.masters.tasks.forEach(t=>{const o=document.createElement("option");o.value=t;dl.appendChild(o);});
+    // 工程ページ
+    const ps=document.getElementById("fPage"),pagePrev=ps.value;ps.innerHTML="";
+    PAGE_DEFS.forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=p.label;ps.appendChild(o);});
+    ps.value=PAGE_DEFS.some(p=>p.id===pagePrev)?pagePrev:currentPage;
     // チームは選択式
     const s=document.getElementById("fTeam");const prev=s.value;s.innerHTML="";
     state.masters.teams.forEach(t=>{const o=document.createElement("option");o.value=t.name;o.textContent=t.name;s.appendChild(o);});
@@ -1308,7 +1563,7 @@
     cal.querySelectorAll(".cal-cell[data-d]").forEach(c=>{
       c.onclick=()=>{
         current=new Date(y,m,parseInt(c.dataset.d,10));current.setHours(0,0,0,0);
-        renderDate();renderTimeline();renderBoard();renderCal();
+        renderDate();renderHandover();renderTimeline();renderBoard();renderCal();
       };
     });
   }
@@ -1325,6 +1580,7 @@
       document.getElementById("modalTitle").textContent="作業を編集";
       document.getElementById("editId").value=ev.id;
       document.getElementById("fTask").value=ev.task;
+      document.getElementById("fPage").value=normalizePageId(ev.page);
       document.getElementById("fStart").value=ev.start;
       document.getElementById("fEnd").value=ev.end;
       selectedMembers=ev.members?[...ev.members]:[];
@@ -1337,6 +1593,7 @@
       document.getElementById("modalTitle").textContent="作業を追加";
       document.getElementById("editId").value="";
       document.getElementById("fTask").value="";
+      document.getElementById("fPage").value=currentPage;
       document.getElementById("fStart").value="08:00";
       document.getElementById("fEnd").value="10:00";
       selectedMembers=[];
@@ -1367,6 +1624,7 @@
     const id=document.getElementById("editId").value;
     const data={
       task:document.getElementById("fTask").value.trim(),
+      page:normalizePageId(document.getElementById("fPage").value),
       start:document.getElementById("fStart").value,
       end:document.getElementById("fEnd").value,
       members:[...selectedMembers],
@@ -1392,9 +1650,9 @@
   }
 
   /* ---- イベント登録 ---- */
-  document.getElementById("prevDay").onclick=()=>{current.setDate(current.getDate()-1);renderDate();renderTimeline();renderBoard();syncCal();};
-  document.getElementById("nextDay").onclick=()=>{current.setDate(current.getDate()+1);renderDate();renderTimeline();renderBoard();syncCal();};
-  document.getElementById("todayBtn").onclick=()=>{current=new Date();current.setHours(0,0,0,0);renderDate();renderTimeline();renderBoard();syncCal();};
+  document.getElementById("prevDay").onclick=()=>{current.setDate(current.getDate()-1);renderDate();renderHandover();renderTimeline();renderBoard();syncCal();};
+  document.getElementById("nextDay").onclick=()=>{current.setDate(current.getDate()+1);renderDate();renderHandover();renderTimeline();renderBoard();syncCal();};
+  document.getElementById("todayBtn").onclick=()=>{current=new Date();current.setHours(0,0,0,0);renderDate();renderHandover();renderTimeline();renderBoard();syncCal();};
   document.getElementById("fab").onclick=()=>openModal(null);
   document.getElementById("saveBtn").onclick=saveEvent;
   document.getElementById("cancelBtn").onclick=closeModal;
@@ -1405,6 +1663,7 @@
     if(ev)copyText(eventCopyText(ev));
   };
   document.getElementById("copyDayBtn").onclick=()=>copyText(dayCopyText());
+  document.getElementById("handoverText").addEventListener("input",saveHandover);
   overlay.onclick=e=>{if(e.target===overlay)closeModal();};
 
   // 掲示板：投稿・画像選択・画像削除
@@ -1555,11 +1814,12 @@
     });
     return items;
   }
-  function jumpToDate(dateStr){
+  function jumpToDate(dateStr,pageId){
     const [y,m,dd]=dateStr.split("-").map(Number);
     current=new Date(y,m-1,dd);current.setHours(0,0,0,0);
+    if(pageId)currentPage=normalizePageId(pageId);
     switchTab("timeline");
-    renderDate();renderTimeline();renderBoard();syncCal();
+    renderDate();renderPageTabs();renderHandover();renderTimeline();renderBoard();syncCal();
     window.scrollTo({top:0,behavior:"smooth"});
   }
   function renderResults(){
@@ -1567,7 +1827,7 @@
     let items=collectAll();
     if(searchFilter!=="all")items=items.filter(it=>it.kind===searchFilter);
     if(q)items=items.filter(it=>{
-      if(it.kind==="task"){const e=it.data;return [e.task,(e.members||[]).join(" "),e.memo||"",e.team||""].join(" ").toLowerCase().includes(q);}
+      if(it.kind==="task"){const e=it.data;return [e.task,pageLabel(normalizePageId(e.page)),(e.members||[]).join(" "),e.memo||"",e.team||""].join(" ").toLowerCase().includes(q);}
       return (it.data.text||"").toLowerCase().includes(q);
     });
     items.sort((a,b)=>(b.date+" "+b.time).localeCompare(a.date+" "+a.time));
@@ -1589,7 +1849,7 @@
         leftColor=team?team.color:"#999";
         const who=(e.members&&e.members.length)?" / "+e.members.join("、"):"";
         title=esc(e.task);
-        sub=esc(e.start+"–"+e.end+who)+(e.memo?"　📝"+esc(e.memo):"")+(e.image?"　📷":"");
+        sub=esc(pageLabel(normalizePageId(e.page))+"　"+e.start+"–"+e.end+who)+(e.memo?"　📝"+esc(e.memo):"")+(e.image?"　📷":"");
         kindLabel="作業";kindColor="var(--ai)";
       }else{
         leftColor="var(--kura)";
@@ -1601,7 +1861,7 @@
       row.innerHTML='<div class="res-date">'+dlabel+'</div>'+
         '<div class="res-body"><div class="res-title">'+title+"</div>"+(sub?'<div class="res-sub">'+sub+"</div>":"")+"</div>"+
         '<span class="res-kind" style="background:'+kindColor+';">'+kindLabel+"</span>";
-      row.onclick=()=>jumpToDate(it.date);
+      row.onclick=()=>jumpToDate(it.date,it.kind==="task"?it.data.page:"all");
       box.appendChild(row);
     });
   }
@@ -1616,7 +1876,7 @@
 
   /* ---- 全画面を描き直す（復元後などに使用） ---- */
   function renderAll(){
-    renderDate();renderTimeline();renderBoard();renderMaster();renderBackups();fillSelects();
+    renderDate();renderPageTabs();renderHandover();renderTimeline();renderBoard();renderMaster();renderBackups();fillSelects();
     document.getElementById("dataVer").textContent=DATA_VERSION;
     document.getElementById("appVer").textContent=APP_VERSION;
     if(calIsOpen())syncCal();
