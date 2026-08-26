@@ -119,11 +119,34 @@
     display:flex;justify-content:space-between;gap:8px;margin-top:5px;
     color:#9b9082;font-size:.74rem;line-height:1.4;
   }
+  .drag-tools{margin:2px 0 12px;}
+  .drag-mode{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px;
+  }
+  .drag-mode-btn{
+    min-width:0;min-height:42px;border:1.5px solid var(--line);border-radius:10px;
+    background:#fff;color:#746b5f;font-family:'BIZ UDPGothic';font-weight:700;
+    font-size:.86rem;cursor:pointer;
+  }
+  .drag-mode-btn.active{background:var(--ai);border-color:var(--ai);color:#fff;}
   .drag-hint{
-    margin:2px 0 12px;padding:9px 11px;background:var(--washi-deep);
+    padding:9px 11px;background:var(--washi-deep);
     border:1px dashed var(--line);border-radius:10px;color:#6b6357;
     font-size:.79rem;font-weight:700;line-height:1.45;
   }
+  .day-edge{
+    display:none;position:fixed;z-index:320;top:42%;width:78px;min-height:104px;
+    padding:10px 5px;border:2px solid #fff;border-radius:14px;background:var(--ai);
+    color:#fff;box-shadow:var(--shadow-lg);font-family:'BIZ UDPGothic';font-weight:700;
+    text-align:center;line-height:1.35;align-items:center;justify-content:center;
+    flex-direction:column;touch-action:none;
+  }
+  .day-edge.prev{left:6px;}
+  .day-edge.next{right:6px;}
+  .day-edge.show{display:flex;}
+  .day-edge.over{background:#c0622f;transform:scale(1.06);}
+  .day-edge .edge-arrow{font-size:1.55rem;line-height:1;}
+  .day-edge .edge-date{font-size:.72rem;margin-top:3px;}
 
   /* ===== タイムライン ===== */
   .tl-wrap{position:relative;margin-top:8px;}
@@ -537,7 +560,13 @@
     </div>
     <div class="posts" id="posts"></div>
   </div>
-  <div class="drag-hint">⠿ を長押しして、コピー先の時間へドラッグすると作業カードを複製できます</div>
+  <div class="drag-tools">
+    <div class="drag-mode" role="group" aria-label="ドラッグ操作">
+      <button type="button" class="drag-mode-btn active" data-drag-mode="copy" aria-pressed="true">＋ 複製</button>
+      <button type="button" class="drag-mode-btn" data-drag-mode="move" aria-pressed="false">↔ 移動</button>
+    </div>
+    <div class="drag-hint" id="dragHint">操作を選び、⠿ を長押しして時間軸へドラッグ。日をまたぐときは左右の「前日・翌日」へ持っていき、そのまま目的の時刻へ落とします。</div>
+  </div>
   <div class="tl-wrap">
     <div class="timeline" id="timeline"></div>
   </div>
@@ -693,6 +722,13 @@
 
 <div class="toast" id="toast">自動保存しました</div>
 
+<div class="day-edge prev" id="dragPrevDay" data-day-offset="-1" aria-label="前日へ切り替え">
+  <span class="edge-arrow">‹</span><span>前日</span><span class="edge-date" id="dragPrevDate">—</span>
+</div>
+<div class="day-edge next" id="dragNextDay" data-day-offset="1" aria-label="翌日へ切り替え">
+  <span class="edge-arrow">›</span><span>翌日</span><span class="edge-date" id="dragNextDate">—</span>
+</div>
+
 <div class="lightbox" id="lightbox"><img id="lightboxImg" alt="拡大画像"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -795,7 +831,7 @@
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="3.0";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="3.1";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -1108,7 +1144,7 @@
   }
   function overlaps(a,b){return timeToMin(a.start)<timeToMin(b.end)&&timeToMin(b.start)<timeToMin(a.end);}
 
-  let desktopDragEvent=null,touchDrag=null,suppressOpenUntil=0;
+  let dragAction="copy",pendingDrag=null,activeDrag=null,suppressOpenUntil=0;
   function dropMinuteFromClientY(lanes,clientY){
     const rect=lanes.getBoundingClientRect();
     const raw=START_H*60+(clientY-rect.top)/HOUR_H*60;
@@ -1128,67 +1164,165 @@
     line.querySelector("span").textContent=minToTime(start);
     return start;
   }
-  function copyEventAt(ev,startMinutes){
+  function cloneEvent(ev){
+    const copy={...ev,members:Array.isArray(ev.members)?[...ev.members]:[]};
+    delete copy._col;
+    return copy;
+  }
+  function dateFromKey(key){
+    const parts=String(key).split("-").map(Number);
+    const d=new Date(parts[0],parts[1]-1,parts[2]);d.setHours(0,0,0,0);return d;
+  }
+  function shiftDateKey(key,amount){
+    const d=dateFromKey(key);d.setDate(d.getDate()+amount);return ymd(d);
+  }
+  function shortDateLabel(key){
+    const d=dateFromKey(key);return (d.getMonth()+1)+"/"+d.getDate()+"（"+W[d.getDay()]+"）";
+  }
+  function renderDragEdges(){
+    const key=ymd(current);
+    document.getElementById("dragPrevDate").textContent=shortDateLabel(shiftDateKey(key,-1));
+    document.getElementById("dragNextDate").textContent=shortDateLabel(shiftDateKey(key,1));
+  }
+  function showDragEdges(show){
+    document.querySelectorAll(".day-edge").forEach(el=>{
+      el.classList.toggle("show",show);if(!show)el.classList.remove("over");
+    });
+    if(show)renderDragEdges();
+  }
+  function renderDateViews(){
+    renderDate();renderHandover();renderTimeline();renderBoard();syncCal();
+  }
+  function placeEventAt(drag,targetDateKey,startMinutes){
+    const sourceKey=drag.sourceDateKey,action=drag.action;
+    const source=state.schedules[sourceKey]||[];
+    const sourceIndex=source.findIndex(item=>item.id===drag.ev.id);
+    if(action==="move"&&sourceIndex<0){showToast("元の作業が見つかりませんでした");return false;}
+    const base=sourceIndex>=0?source[sourceIndex]:drag.ev;
     const total=(END_H-START_H)*60;
-    const duration=Math.max(15,Math.min(total,timeToMin(ev.end)-timeToMin(ev.start)));
+    const duration=Math.max(15,Math.min(total,timeToMin(base.end)-timeToMin(base.start)));
     const snapped=Math.round(startMinutes/15)*15;
     const start=Math.max(START_H*60,Math.min(END_H*60-duration,snapped));
-    const copy={...ev,
-      id:"e"+Date.now()+Math.random().toString(36).slice(2,6),
-      page:normalizePageId(ev.page),start:minToTime(start),end:minToTime(start+duration),
-      members:Array.isArray(ev.members)?[...ev.members]:[]
-    };
-    delete copy._col;
-    const key=ymd(current);
-    if(!state.schedules[key])state.schedules[key]=[];
-    state.schedules[key].push(copy);
-    save();renderTimeline();syncCal();
-    showToast(copy.start+" に作業を複製しました");
+    const placed=cloneEvent(base);
+    placed.page=normalizePageId(base.page);placed.start=minToTime(start);placed.end=minToTime(start+duration);
+    if(action==="copy")placed.id="e"+Date.now()+Math.random().toString(36).slice(2,6);
+    if(action==="move"){
+      source.splice(sourceIndex,1);
+      if(sourceKey!==targetDateKey&&!source.length)delete state.schedules[sourceKey];
+    }
+    if(!state.schedules[targetDateKey])state.schedules[targetDateKey]=[];
+    state.schedules[targetDateKey].push(placed);
+    save();current=dateFromKey(targetDateKey);renderDateViews();
+    showToast(shortDateLabel(targetDateKey)+" "+placed.start+"へ"+(action==="move"?"移動":"複製")+"しました");
+    return true;
   }
-  function bindTouchDrag(handle,card,ev,lanes){
-    let holdTimer=null,startX=0,startY=0,pointerId=null;
-    function cancelHold(){clearTimeout(holdTimer);holdTimer=null;}
-    function cleanup(){
-      cancelHold();clearDropLine(lanes);card.classList.remove("drag-source");
-      if(touchDrag&&touchDrag.ghost)touchDrag.ghost.remove();
-      touchDrag=null;
+  function copyEventAt(ev,startMinutes){
+    return placeEventAt({ev:cloneEvent(ev),sourceDateKey:ymd(current),action:"copy"},ymd(current),startMinutes);
+  }
+  function clearPendingDrag(){
+    if(pendingDrag&&pendingDrag.timer)clearTimeout(pendingDrag.timer);
+    pendingDrag=null;
+  }
+  function activatePointerDrag(seed){
+    if(activeDrag)return;
+    clearPendingDrag();
+    const ghost=document.createElement("div");ghost.className="drag-ghost";
+    ghost.style.background=seed.card.style.background;
+    ghost.textContent=(seed.action==="move"?"↔ ":"＋ ")+seed.ev.task;
+    document.body.appendChild(ghost);seed.card.classList.add("drag-source");
+    activeDrag={...seed,ev:cloneEvent(seed.ev),ghost,lastX:seed.startX,lastY:seed.startY,
+      edgeOffset:0,navTimer:null,navigated:false,moved:false};
+    ghost.style.left=seed.startX+"px";ghost.style.top=seed.startY+"px";
+    showDragEdges(true);
+    const lanes=document.querySelector("#timeline .lanes");
+    if(lanes&&dropIsInside(lanes,seed.startX,seed.startY))updateDropLine(lanes,seed.startY,seed.ev);
+    if(seed.pointerType!=="mouse"&&navigator.vibrate)navigator.vibrate(20);
+  }
+  function clearEdgeNavigation(){
+    if(!activeDrag)return;
+    if(activeDrag.navTimer)clearTimeout(activeDrag.navTimer);
+    activeDrag.navTimer=null;activeDrag.edgeOffset=0;
+    document.querySelectorAll(".day-edge").forEach(el=>el.classList.remove("over"));
+  }
+  function stepDayDuringDrag(offset){
+    if(!activeDrag||activeDrag.edgeOffset!==offset)return;
+    current.setDate(current.getDate()+offset);activeDrag.navigated=true;activeDrag.moved=true;
+    renderDateViews();renderDragEdges();
+    const edge=document.querySelector('.day-edge[data-day-offset="'+offset+'"]');
+    if(edge)edge.classList.add("over");
+    activeDrag.navTimer=setTimeout(()=>stepDayDuringDrag(offset),850);
+  }
+  function queueEdgeNavigation(offset,edge){
+    if(!activeDrag)return;
+    if(activeDrag.edgeOffset===offset&&activeDrag.navTimer)return;
+    clearEdgeNavigation();activeDrag.edgeOffset=offset;edge.classList.add("over");
+    activeDrag.navTimer=setTimeout(()=>stepDayDuringDrag(offset),520);
+  }
+  function updatePointerDrag(clientX,clientY){
+    if(!activeDrag)return;
+    activeDrag.lastX=clientX;activeDrag.lastY=clientY;
+    if(Math.hypot(clientX-activeDrag.startX,clientY-activeDrag.startY)>10)activeDrag.moved=true;
+    activeDrag.ghost.style.left=clientX+"px";activeDrag.ghost.style.top=clientY+"px";
+    const hit=document.elementFromPoint(clientX,clientY);
+    const edge=hit&&hit.closest?hit.closest(".day-edge"):null;
+    const lanes=document.querySelector("#timeline .lanes");
+    if(edge){
+      clearDropLine(lanes);queueEdgeNavigation(Number(edge.dataset.dayOffset),edge);return;
     }
+    clearEdgeNavigation();
+    if(lanes&&dropIsInside(lanes,clientX,clientY))updateDropLine(lanes,clientY,activeDrag.ev);
+    else clearDropLine(lanes);
+  }
+  function cleanupPointerDrag(){
+    clearPendingDrag();
+    if(!activeDrag){showDragEdges(false);return;}
+    if(activeDrag.navTimer)clearTimeout(activeDrag.navTimer);
+    const lanes=document.querySelector("#timeline .lanes");clearDropLine(lanes);
+    activeDrag.card.classList.remove("drag-source");
+    if(activeDrag.ghost)activeDrag.ghost.remove();
+    activeDrag=null;showDragEdges(false);
+  }
+  function finishPointerDrag(e,cancelled){
+    if(pendingDrag&&pendingDrag.pointerId===e.pointerId){clearPendingDrag();return;}
+    if(!activeDrag||activeDrag.pointerId!==e.pointerId)return;
+    const drag=activeDrag,x=activeDrag.lastX,y=activeDrag.lastY;
+    const hit=document.elementFromPoint(x,y);
+    const edge=hit&&hit.closest?hit.closest(".day-edge"):null;
+    const lanes=document.querySelector("#timeline .lanes");
+    let targetKey=null,targetMinute=null;
+    if(!cancelled&&drag.moved&&lanes&&dropIsInside(lanes,x,y)){
+      targetKey=ymd(current);targetMinute=dropMinuteFromClientY(lanes,y);
+    }else if(!cancelled&&drag.moved&&edge){
+      const offset=Number(edge.dataset.dayOffset);
+      targetKey=drag.navigated?ymd(current):shiftDateKey(ymd(current),offset);
+      targetMinute=timeToMin(drag.ev.start);
+    }
+    cleanupPointerDrag();suppressOpenUntil=Date.now()+450;
+    if(targetKey){placeEventAt(drag,targetKey,targetMinute);return;}
+    if(ymd(current)!==drag.sourceDateKey){current=dateFromKey(drag.sourceDateKey);renderDateViews();}
+    if(!cancelled)showToast("時間軸か前日・翌日の枠へ落としてください");
+  }
+  function bindPointerDrag(handle,card,ev){
     handle.addEventListener("pointerdown",e=>{
-      if(e.pointerType==="mouse")return;
-      e.stopPropagation();startX=e.clientX;startY=e.clientY;pointerId=e.pointerId;
-      try{handle.setPointerCapture(pointerId);}catch(_){ }
-      holdTimer=setTimeout(()=>{
-        const ghost=document.createElement("div");ghost.className="drag-ghost";
-        ghost.style.background=card.style.background;ghost.textContent="＋ "+ev.task;
-        document.body.appendChild(ghost);card.classList.add("drag-source");
-        touchDrag={ev,ghost,lastX:startX,lastY:startY};
-        ghost.style.left=startX+"px";ghost.style.top=startY+"px";
-        updateDropLine(lanes,startY,ev);
-        if(navigator.vibrate)navigator.vibrate(20);
-      },420);
+      if(e.button!==undefined&&e.button!==0)return;
+      e.preventDefault();e.stopPropagation();clearPendingDrag();
+      const seed={ev:cloneEvent(ev),sourceDateKey:ymd(current),action:dragAction,card,
+        pointerId:e.pointerId,pointerType:e.pointerType||"mouse",startX:e.clientX,startY:e.clientY,timer:null};
+      pendingDrag=seed;
+      if(seed.pointerType!=="mouse")seed.timer=setTimeout(()=>{if(pendingDrag===seed)activatePointerDrag(seed);},420);
     });
-    handle.addEventListener("pointermove",e=>{
-      if(e.pointerType==="mouse")return;
-      if(!touchDrag){if(Math.hypot(e.clientX-startX,e.clientY-startY)>10)cancelHold();return;}
-      e.preventDefault();e.stopPropagation();
-      touchDrag.lastX=e.clientX;touchDrag.lastY=e.clientY;
-      touchDrag.ghost.style.left=e.clientX+"px";touchDrag.ghost.style.top=e.clientY+"px";
-      updateDropLine(lanes,e.clientY,ev);
-    });
-    function finish(e,cancelled){
-      if(e.pointerType==="mouse")return;
-      const active=touchDrag&&touchDrag.ev===ev;
-      const x=active?touchDrag.lastX:e.clientX,y=active?touchDrag.lastY:e.clientY;
-      const target=active?dropMinuteFromClientY(lanes,y):0;
-      const inside=active&&dropIsInside(lanes,x,y);
-      cleanup();
-      try{handle.releasePointerCapture(pointerId);}catch(_){ }
-      if(active){suppressOpenUntil=Date.now()+450;if(!cancelled&&inside)copyEventAt(ev,target);else if(!cancelled)showToast("時間軸の中で指を離してください");}
-    }
-    handle.addEventListener("pointerup",e=>finish(e,false));
-    handle.addEventListener("pointercancel",e=>finish(e,true));
     handle.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();});
   }
+  document.addEventListener("pointermove",e=>{
+    if(pendingDrag&&pendingDrag.pointerId===e.pointerId&&!activeDrag){
+      const dist=Math.hypot(e.clientX-pendingDrag.startX,e.clientY-pendingDrag.startY);
+      if(pendingDrag.pointerType==="mouse"&&dist>4)activatePointerDrag(pendingDrag);
+      else if(pendingDrag.pointerType!=="mouse"&&dist>10)clearPendingDrag();
+    }
+    if(activeDrag&&activeDrag.pointerId===e.pointerId){e.preventDefault();updatePointerDrag(e.clientX,e.clientY);}
+  },{passive:false});
+  document.addEventListener("pointerup",e=>finishPointerDrag(e,false));
+  document.addEventListener("pointercancel",e=>finishPointerDrag(e,true));
 
   function renderTimeline(){
     const tl=document.getElementById("timeline");
@@ -1204,18 +1338,6 @@
     lanes.className="lanes";
     lanes.style.height=((END_H-START_H)*HOUR_H)+"px";
     tl.appendChild(lanes);
-
-    lanes.addEventListener("dragover",e=>{
-      if(!desktopDragEvent)return;
-      e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect="copy";
-      updateDropLine(lanes,e.clientY,desktopDragEvent);
-    });
-    lanes.addEventListener("dragleave",e=>{if(!lanes.contains(e.relatedTarget))clearDropLine(lanes);});
-    lanes.addEventListener("drop",e=>{
-      if(!desktopDragEvent)return;
-      e.preventDefault();const ev=desktopDragEvent;desktopDragEvent=null;
-      const target=dropMinuteFromClientY(lanes,e.clientY);clearDropLine(lanes);copyEventAt(ev,target);
-    });
 
     const list=(state.schedules[ymd(current)]||[])
       .filter(ev=>currentPage==="all"||normalizePageId(ev.page)===currentPage).slice()
@@ -1258,13 +1380,9 @@
         '<div class="ev-meta">'+ev.start+"–"+ev.end+(currentPage==="all"?" · "+esc(pageLabel(normalizePageId(ev.page))):"")+who+"</div>"+
         (ev.memo?'<div class="ev-memo">'+esc(ev.memo)+"</div>":"");
       const handle=el.querySelector(".ev-drag");
-      handle.draggable=true;
-      handle.addEventListener("dragstart",e=>{
-        e.stopPropagation();desktopDragEvent=ev;el.classList.add("drag-source");
-        if(e.dataTransfer){e.dataTransfer.effectAllowed="copy";e.dataTransfer.setData("text/plain",ev.id);}
-      });
-      handle.addEventListener("dragend",()=>{desktopDragEvent=null;clearDropLine(lanes);el.classList.remove("drag-source");});
-      bindTouchDrag(handle,el,ev,lanes);
+      handle.setAttribute("aria-label","長押しして作業を複製または移動");
+      handle.title="ドラッグして複製または移動";
+      bindPointerDrag(handle,el,ev);
       el.onclick=e=>{if(Date.now()<suppressOpenUntil||e.target.closest(".ev-drag"))return;openModal(ev);};
       lanes.appendChild(el);
     });
@@ -1664,6 +1782,18 @@
   };
   document.getElementById("copyDayBtn").onclick=()=>copyText(dayCopyText());
   document.getElementById("handoverText").addEventListener("input",saveHandover);
+  document.querySelectorAll("[data-drag-mode]").forEach(button=>{
+    button.onclick=()=>{
+      dragAction=button.dataset.dragMode;
+      document.querySelectorAll("[data-drag-mode]").forEach(item=>{
+        const active=item===button;item.classList.toggle("active",active);
+        item.setAttribute("aria-pressed",active?"true":"false");
+      });
+      document.getElementById("dragHint").textContent=dragAction==="move"
+        ?"移動モード：⠿ を長押しして目的の時刻へ。日をまたぐときは左右の「前日・翌日」で日付を切り替え、そのまま時間軸へ落とします。"
+        :"複製モード：⠿ を長押ししてコピー先へ。日をまたぐときは左右の「前日・翌日」で日付を切り替え、そのまま時間軸へ落とします。";
+    };
+  });
   overlay.onclick=e=>{if(e.target===overlay)closeModal();};
 
   // 掲示板：投稿・画像選択・画像削除
