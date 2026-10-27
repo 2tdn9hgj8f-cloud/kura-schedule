@@ -320,6 +320,26 @@
   .board h3{font-size:1.05rem;color:var(--kura);margin-bottom:10px;display:flex;align-items:center;gap:8px;}
   .board h3 .cnt{font-size:.78rem;background:var(--washi-deep);color:#8a7b63;border-radius:999px;padding:1px 9px;font-family:'BIZ UDPGothic';}
   .post-form textarea{width:100%;resize:vertical;}
+  /* 文字スタイル選択バー（色・太字・サイズ） */
+  .style-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;}
+  .style-bar .sb-group{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .sb-swatch{
+    width:28px;height:28px;border-radius:50%;cursor:pointer;padding:0;
+    border:2px solid var(--line);position:relative;
+  }
+  .sb-swatch.on{border-color:var(--ink);box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink);}
+  .sb-btn{
+    background:#fff;border:1.5px solid var(--line);border-radius:9px;
+    padding:6px 12px;font-size:.9rem;color:var(--ink);cursor:pointer;
+    font-family:'BIZ UDPGothic';font-weight:700;
+  }
+  .sb-btn.on{background:var(--ai);color:#fff;border-color:var(--ai);}
+  .sb-size{
+    background:#fff;border:1.5px solid var(--line);border-radius:9px;
+    padding:6px 10px;color:var(--ink);cursor:pointer;
+    font-family:'BIZ UDPGothic';font-weight:700;min-width:40px;
+  }
+  .sb-size.on{background:var(--ai);color:#fff;border-color:var(--ai);}
   .post-tools{display:flex;align-items:center;gap:8px;margin-top:8px;}
   .post-tools .solid{margin-left:auto;}
   .file-btn{
@@ -547,6 +567,11 @@
     <h3>📌 <span id="boardDate">—</span> の連絡事項 <span class="cnt" id="boardCnt">0</span></h3>
     <div class="post-form">
       <textarea id="postText" rows="2" placeholder="申し送り・連絡事項を書く（例：B号ヤブタ 点検済み）"></textarea>
+      <div class="style-bar" id="styleBar">
+        <div class="sb-group" id="postColors" aria-label="文字色"></div>
+        <button type="button" class="sb-btn" id="postBold" aria-pressed="false" title="太字"><b>太字</b></button>
+        <div class="sb-group" id="postSizes" aria-label="文字サイズ"></div>
+      </div>
       <div class="img-prev" id="postImgPrev" style="display:none;">
         <img id="postImgEl" alt="添付画像">
         <button class="rm" id="postImgRm" title="画像を外す">×</button>
@@ -831,7 +856,7 @@
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="3.1";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="3.2";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -1419,6 +1444,57 @@
 
   /* ---- 掲示板（連絡事項） ---- */
   let postImg=null; // 投稿用に選択中の画像
+  // 文字スタイルの選択肢
+  const POST_COLORS=[
+    {key:"",   label:"標準", css:"var(--ink)"},
+    {key:"red",label:"赤",   css:"#c0392b"},
+    {key:"blue",label:"青",  css:"#1f4e6b"},
+    {key:"green",label:"緑", css:"#3f7a52"},
+    {key:"orange",label:"橙",css:"#c0622f"},
+    {key:"purple",label:"紫",css:"#6a4c9c"}
+  ];
+  const POST_SIZES=[
+    {key:"s", label:"小",  css:".82rem"},
+    {key:"",  label:"標準",css:".95rem"},
+    {key:"l", label:"大",  css:"1.2rem"},
+    {key:"xl",label:"特大",css:"1.5rem"}
+  ];
+  function colorCss(k){ const c=POST_COLORS.find(x=>x.key===k); return c?c.css:"var(--ink)"; }
+  function sizeCss(k){ const s=POST_SIZES.find(x=>x.key===k); return s?s.css:".95rem"; }
+  let postStyle={color:"",bold:false,size:""};
+  function buildStyleBar(){
+    const cwrap=document.getElementById("postColors");
+    if(cwrap){
+      cwrap.innerHTML="";
+      POST_COLORS.forEach(c=>{
+        const b=document.createElement("button");b.type="button";
+        b.className="sb-swatch"+(postStyle.color===c.key?" on":"");
+        b.style.background=c.css; b.title=c.label;
+        b.onclick=()=>{ postStyle.color=c.key; buildStyleBar(); };
+        cwrap.appendChild(b);
+      });
+    }
+    const bb=document.getElementById("postBold");
+    if(bb){ bb.classList.toggle("on",postStyle.bold); bb.setAttribute("aria-pressed",postStyle.bold?"true":"false"); }
+    const swrap=document.getElementById("postSizes");
+    if(swrap){
+      swrap.innerHTML="";
+      POST_SIZES.forEach(s=>{
+        const b=document.createElement("button");b.type="button";
+        b.className="sb-size"+(postStyle.size===s.key?" on":"");
+        b.textContent=s.label;
+        b.onclick=()=>{ postStyle.size=s.key; buildStyleBar(); };
+        swrap.appendChild(b);
+      });
+    }
+  }
+  function postTextStyle(p){
+    let css="";
+    if(p.color) css+="color:"+colorCss(p.color)+";";
+    if(p.bold) css+="font-weight:700;";
+    if(p.size) css+="font-size:"+sizeCss(p.size)+";";
+    return css;
+  }
   function renderBoard(){
     renderShift();
     const key=ymd(current);
@@ -1438,7 +1514,7 @@
       el.innerHTML=
         '<button type="button" class="pcopy" title="コピー">📋 コピー</button>'+
         '<button class="pdel" title="削除">×</button>'+
-        (p.text?'<div class="ptext">'+esc(p.text)+"</div>":"")+
+        (p.text?'<div class="ptext" style="'+postTextStyle(p)+'">'+esc(p.text)+"</div>":"")+
         (p.image?'<div class="pimg"><img src="'+p.image+'" alt="連絡画像"></div>':"")+
         '<div class="pmeta">'+stamp+"</div>";
       el.querySelector(".pdel").onclick=()=>{
@@ -1462,10 +1538,12 @@
     if(!text&&!postImg){showToast("連絡内容か写真を入れてください");return;}
     const key=ymd(current);
     if(!state.boardByDate[key])state.boardByDate[key]=[];
-    state.boardByDate[key].push({id:"p"+Date.now()+Math.random().toString(36).slice(2,5),text,image:postImg,ts:Date.now()});
+    state.boardByDate[key].push({id:"p"+Date.now()+Math.random().toString(36).slice(2,5),text,image:postImg,ts:Date.now(),color:postStyle.color,bold:postStyle.bold,size:postStyle.size});
     document.getElementById("postText").value="";
     setPostImgPreview(null);
     document.getElementById("postFile").value="";
+    postStyle={color:"",bold:false,size:""};
+    buildStyleBar();
     save();renderBoard();
   }
 
@@ -1798,6 +1876,7 @@
 
   // 掲示板：投稿・画像選択・画像削除
   document.getElementById("postBtn").onclick=addPost;
+  document.getElementById("postBold").onclick=()=>{ postStyle.bold=!postStyle.bold; buildStyleBar(); };
   document.getElementById("postFile").addEventListener("change",async e=>{
     const f=e.target.files[0];
     if(f){try{setPostImgPreview(await readImageResized(f));}catch(_){showToast("画像を読めませんでした");}}
@@ -2023,6 +2102,7 @@
 
   /* ---- 初期描画 ---- */
   renderAll();
+  buildStyleBar();
   initCloud();
 })();
 </script>
