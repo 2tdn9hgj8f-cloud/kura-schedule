@@ -359,19 +359,19 @@
     background:var(--washi);border:1px solid var(--line);border-radius:12px;padding:11px 12px;
     position:relative;
   }
-  .post .ptext{white-space:pre-wrap;word-break:break-word;font-size:.95rem;padding-right:112px;}
+  .post .ptext{white-space:pre-wrap;word-break:break-word;font-size:.95rem;}
   .post .pimg{margin-top:8px;}
   .post .pimg img{max-width:100%;border-radius:8px;cursor:zoom-in;display:block;}
-  .post .pmeta{font-size:.74rem;color:#9b9082;margin-top:6px;}
-  .post .pdel{
-    position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;
-    border:none;background:rgba(168,65,47,.1);color:var(--danger);cursor:pointer;font-size:.85rem;line-height:1;
+  .post .pfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;}
+  .post .pmeta{font-size:.74rem;color:#9b9082;}
+  .post .pacts{display:flex;gap:8px;}
+  .post .pcopy,.post .pdel{
+    border-radius:9px;padding:7px 13px;cursor:pointer;font-size:.84rem;
+    font-weight:700;font-family:'BIZ UDPGothic';line-height:1;
   }
-  .post .pcopy{
-    position:absolute;top:7px;right:40px;border:1px solid var(--line);border-radius:8px;
-    background:#fff;color:var(--ai);padding:3px 8px;cursor:pointer;font-size:.76rem;
-    font-weight:700;font-family:'BIZ UDPGothic';
-  }
+  .post .pcopy{border:1.5px solid var(--line);background:#fff;color:var(--ai);}
+  .post .pdel{border:1.5px solid rgba(168,65,47,.4);background:rgba(168,65,47,.08);color:var(--danger);}
+  .post .pcopy:active,.post .pdel:active{transform:scale(.96);}
   .board-empty{text-align:center;color:#9b9082;font-size:.88rem;padding:14px;}
 
   .copy-day-btn{
@@ -549,6 +549,10 @@
   <div class="handover-card">
     <h3>📝 <span id="handoverTitle">全体</span>の引き継ぎ事項</h3>
     <textarea id="handoverText" rows="3" placeholder="この工程で次の担当へ引き継ぐことを入力"></textarea>
+    <div class="style-bar" id="handoverStyleBar">
+      <div class="sb-group" id="handoverColors" aria-label="文字色"></div>
+      <div class="sb-group" id="handoverSizes" aria-label="文字サイズ"></div>
+    </div>
     <div class="handover-foot">
       <span id="handoverDate">—</span>
       <span>入力すると自動保存</span>
@@ -822,7 +826,8 @@
       schedules:{},
       boardByDate:{},
       shiftByDate:{},
-      handoverByDate:{}
+      handoverByDate:{},
+      handoverStyleByDate:{}
     };
   }
   /* ---- データのバージョン管理＆自動移行（アップデートしても壊さない） ---- */
@@ -852,11 +857,12 @@
     s.boardByDate=s.boardByDate||{};
     s.shiftByDate=s.shiftByDate||{};
     s.handoverByDate=s.handoverByDate||{};
+    s.handoverStyleByDate=s.handoverStyleByDate||{};
     s.v=DATA_VERSION;
     return s;
   }
   // ---- アプリの機能版＆自動バックアップ ----
-  const APP_VERSION="3.2";          // 機能を追加するたびに、ここを上げる
+  const APP_VERSION="3.3";          // 機能を追加するたびに、ここを上げる
   const BK_KEY=KEY+"__backups";     // 自動バックアップの保存先（本体とは別キー）
   function getBackups(){ try{return JSON.parse(localStorage.getItem(BK_KEY))||[];}catch(e){return [];} }
   function saveBackups(a){ try{localStorage.setItem(BK_KEY,JSON.stringify(a));}catch(e){} }
@@ -1148,6 +1154,8 @@
     ta.placeholder=label+"で次の担当へ引き継ぐことを入力";
     document.getElementById("copyDayBtn").textContent="📋 "+label+"の内容をまとめてコピー";
     document.getElementById("emptyPageName").textContent=label;
+    applyHandoverStyle();
+    buildHandoverStyleBar();
   }
   function saveHandover(){
     const key=ymd(current),value=document.getElementById("handoverText").value;
@@ -1495,6 +1503,55 @@
     if(p.size) css+="font-size:"+sizeCss(p.size)+";";
     return css;
   }
+
+  /* ---- 引き継ぎ事項の文字スタイル（色・サイズ） ---- */
+  function getHandoverStyle(){
+    const key=ymd(current);
+    const d=(state.handoverStyleByDate&&state.handoverStyleByDate[key])||{};
+    const v=d[currentPage]||{};
+    return {color:v.color||"",size:v.size||""};
+  }
+  function setHandoverStyle(st){
+    const key=ymd(current);
+    if(!state.handoverStyleByDate)state.handoverStyleByDate={};
+    if(!state.handoverStyleByDate[key])state.handoverStyleByDate[key]={};
+    if(st.color||st.size) state.handoverStyleByDate[key][currentPage]={color:st.color,size:st.size};
+    else{
+      delete state.handoverStyleByDate[key][currentPage];
+      if(!Object.keys(state.handoverStyleByDate[key]).length)delete state.handoverStyleByDate[key];
+    }
+  }
+  function applyHandoverStyle(){
+    const ta=document.getElementById("handoverText");if(!ta)return;
+    const st=getHandoverStyle();
+    ta.style.color=st.color?colorCss(st.color):"";
+    ta.style.fontSize=st.size?sizeCss(st.size):"";
+  }
+  function buildHandoverStyleBar(){
+    const st=getHandoverStyle();
+    const cwrap=document.getElementById("handoverColors");
+    if(cwrap){
+      cwrap.innerHTML="";
+      POST_COLORS.forEach(c=>{
+        const b=document.createElement("button");b.type="button";
+        b.className="sb-swatch"+(st.color===c.key?" on":"");
+        b.style.background=c.css; b.title=c.label;
+        b.onclick=()=>{ const s=getHandoverStyle(); s.color=c.key; setHandoverStyle(s); save(); applyHandoverStyle(); buildHandoverStyleBar(); };
+        cwrap.appendChild(b);
+      });
+    }
+    const swrap=document.getElementById("handoverSizes");
+    if(swrap){
+      swrap.innerHTML="";
+      POST_SIZES.forEach(sz=>{
+        const b=document.createElement("button");b.type="button";
+        b.className="sb-size"+(st.size===sz.key?" on":"");
+        b.textContent=sz.label;
+        b.onclick=()=>{ const s=getHandoverStyle(); s.size=sz.key; setHandoverStyle(s); save(); applyHandoverStyle(); buildHandoverStyleBar(); };
+        swrap.appendChild(b);
+      });
+    }
+  }
   function renderBoard(){
     renderShift();
     const key=ymd(current);
@@ -1512,12 +1569,17 @@
       const stamp=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
       const el=document.createElement("div");el.className="post";
       el.innerHTML=
-        '<button type="button" class="pcopy" title="コピー">📋 コピー</button>'+
-        '<button class="pdel" title="削除">×</button>'+
         (p.text?'<div class="ptext" style="'+postTextStyle(p)+'">'+esc(p.text)+"</div>":"")+
         (p.image?'<div class="pimg"><img src="'+p.image+'" alt="連絡画像"></div>':"")+
-        '<div class="pmeta">'+stamp+"</div>";
+        '<div class="pfoot">'+
+          '<span class="pmeta">'+stamp+"</span>"+
+          '<span class="pacts">'+
+            '<button type="button" class="pcopy">📋 コピー</button>'+
+            '<button type="button" class="pdel">🗑 削除</button>'+
+          "</span>"+
+        "</div>";
       el.querySelector(".pdel").onclick=()=>{
+        if(!confirm("この連絡事項を削除しますか？（画像も一緒に消えます）"))return;
         state.boardByDate[key]=(state.boardByDate[key]||[]).filter(x=>x.id!==p.id);
         save();renderBoard();
       };
